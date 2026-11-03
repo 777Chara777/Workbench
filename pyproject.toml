@@ -1,0 +1,63 @@
+[project]
+name = "recipes-editor"
+version = "0.1.0"
+description = "Minecraft Recipe Editor & Modpack Integrator workspace root."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "recipes-client",
+    "recipes-server",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = [
+    "src/client",
+    "src/server",
+]
+
+[tool.uv.sources]
+recipes-client = { workspace = true }
+recipes-server = { workspace = true }
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+include = ["*.py", "*.pyi", "**/pyproject.toml"]
+src = [
+    "src/client/src",
+    "src/server/src",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+    "SIM", # flake8-simplify
+    "RUF", # ruff-specific rules
+]
+
+[tool.pyright]
+include = ["src", "tests", "conftest.py"]
+exclude = ["**/node_modules", "**/__pycache__", "**/.*"]
+typeCheckingMode = "standard"
+pythonVersion = "3.10"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+norecursedirs = [".*", "node_modules", "dist", "build"]
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.3.0",
+    "pyright>=1.1.350",
+]

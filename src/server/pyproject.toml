@@ -1,0 +1,17 @@
+[project]
+name = "recipes-server"
+version = "0.1.0"
+dependencies = [
+    # твой список зависимостей сервера
+]
+
+[project.scripts]
+server = "rserver.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# Добавь вот это:
+[tool.hatch.build.targets.wheel]
+packages = ["src/rserver"] # или просто ["src"] в зависимости от твоей вложенности
