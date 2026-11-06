@@ -1,0 +1,1 @@
+"""Minecraft modpack source discovery."""
