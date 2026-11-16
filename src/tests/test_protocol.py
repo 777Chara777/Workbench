@@ -1,4 +1,9 @@
+import json
+import zipfile
+from pathlib import Path
+
 from protocol.envelope import Request, Response
+from protocol.modpack import MODPACK_SCAN, ModpackScanData
 
 from rserver.api.handler import handle_request
 
@@ -27,3 +32,38 @@ def test_version_mismatch_returns_error() -> None:
     response = _roundtrip(Request(type="ping", protocol_version=999))
     assert response.error is not None
     assert response.error.code == "version_mismatch"
+
+def _make_modpack(root: Path) -> None:
+    mods = root / "mods"
+    mods.mkdir()
+    with zipfile.ZipFile(mods / "example.jar", "w") as jar:
+        jar.writestr(
+            "fabric.mod.json",
+            json.dumps({"id": "example", "name": "Example", "version": "1.0.0"}),
+        )
+        jar.writestr("data/example/recipe/new_style.json", "{}")  # 1.21+
+        jar.writestr("data/example/recipes/old_style.json", "{}")  # до 1.21
+
+
+def test_scan_modpack_returns_summary(tmp_path: Path) -> None:
+    _make_modpack(tmp_path)
+    response = _roundtrip(Request(type=MODPACK_SCAN, payload={"modpack_path": str(tmp_path)}))
+    assert response.success
+    data = ModpackScanData.model_validate(response.payload)
+    assert data.mod_count == 1
+    assert data.recipe_count == 2
+    assert data.mods[0].mod_id == "example"
+    assert data.mods[0].loader == "fabric"
+
+
+def test_scan_missing_directory_returns_error(tmp_path: Path) -> None:
+    missing = tmp_path / "nope"
+    response = _roundtrip(Request(type=MODPACK_SCAN, payload={"modpack_path": str(missing)}))
+    assert response.error is not None
+    assert response.error.code == "scan_failed"
+
+
+def test_scan_without_path_returns_error() -> None:
+    response = _roundtrip(Request(type=MODPACK_SCAN))
+    assert response.error is not None
+    assert response.error.code == "invalid_payload"

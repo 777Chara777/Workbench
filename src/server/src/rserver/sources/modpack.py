@@ -187,18 +187,15 @@ def _clean_version(value: object) -> str | None:
         return None
     return value
 
+_RECIPE_DIRS = ("recipe", "recipes")
 
 def _recipe_file(archive_path: str) -> RecipeFile | None:
     parts = archive_path.split("/")
-
-    # fix: error with word `recipes` change to `recipe`
-    if len(parts) < 4 or parts[0] != "data" or parts[2] != "recipe":
+    if len(parts) < 4 or parts[0] != "data" or parts[2] not in _RECIPE_DIRS:
         return None
     if not archive_path.endswith(".json"):
         return None
 
-    if "data/create" in archive_path:
-        print(archive_path)
     namespace = parts[1]
     recipe_path = "/".join(parts[3:])[:-5]
     if not namespace or not recipe_path:

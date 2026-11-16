@@ -103,16 +103,25 @@ def test_scan_requires_mods_directory(tmp_path) -> None:
         scan_modpack(tmp_path)
 
 
-def test_recipe_path_must_be_in_data_namespace_recipes(tmp_path) -> None:
+def test_only_data_recipe_folders_are_recipes(tmp_path) -> None:
     mods = tmp_path / "mods"
     mods.mkdir()
     _write_jar(
         mods / "example.jar",
         {
             "fabric.mod.json": '{"id":"example"}',
+            # Не рецепты:
             "assets/example/recipes/not_a_recipe.json": "{}",
-            "data/example/recipes/not_a_recipe.json": "{}",
+            "assets/example/recipe/not_a_recipe.json": "{}",
+            "data/example/loot_table/not_a_recipe.json": "{}",
+            "data/example/recipes/not_json.txt": "",
+            # Рецепты (до 1.21 и с 1.21):
+            "data/example/recipes/old_style.json": "{}",
+            "data/example/recipe/new_style.json": "{}",
         },
     )
 
-    assert scan_modpack(tmp_path).recipe_count == 0
+    result = scan_modpack(tmp_path)
+
+    recipe_ids = sorted(r.recipe_id for r in result.mods[0].recipes)
+    assert recipe_ids == ["example:new_style", "example:old_style"]
