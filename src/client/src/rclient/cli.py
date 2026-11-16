@@ -13,6 +13,6 @@ def main():
     else:
         print("Клиентский CLI запущен. Используйте --gui для запуска интерфейса.")
 
-if __name__ == "__main__":
 
+if __name__ == "__main__":
     sys.exit(main())

@@ -30,12 +30,11 @@ def test_shaped_recipe_creation():
     result = ItemStack(item="minecraft:iron_block", count=1)
     ingredient = Ingredient(item="minecraft:iron_ingot")
 
-
     recipe = ShapedRecipe(
         recipe_id="test:iron_block_craft",
         pattern=("III", "III", "III"),
         key={"I": ingredient},
-        result=result
+        result=result,
     )
 
     assert recipe.recipe_id == "test:iron_block_craft"

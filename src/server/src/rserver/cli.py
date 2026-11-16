@@ -15,9 +15,7 @@ def main() -> int:
 
     scan_parser = subparsers.add_parser("scan", help="Scan a modpack's mods directory")
     scan_parser.add_argument("modpack", help="Path to the Minecraft modpack directory")
-    scan_parser.add_argument(
-        "--json", action="store_true", help="Print the scan result as JSON"
-    )
+    scan_parser.add_argument("--json", action="store_true", help="Print the scan result as JSON")
 
     args = parser.parse_args()
     if args.command == "scan":
@@ -36,7 +34,10 @@ def main() -> int:
             for mod in result.mods:
                 identity = mod.mod_id or "unknown mod"
                 version = f" {mod.version}" if mod.version else ""
-                print(f"  {identity}{version} [{mod.loader}] — {len(mod.recipes)} recipes ({mod.jar_path})")
+                print(
+                    f"  {identity}{version} [{mod.loader}] — "
+                    f"{len(mod.recipes)} recipes ({mod.jar_path})"
+                )
             for warning in result.warnings:
                 print(f"Warning: {warning.path}: {warning.message}", file=sys.stderr)
         return 0

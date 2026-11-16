@@ -10,14 +10,18 @@ class Ingredient:
     alternatives: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        sources = int(self.item is not None) + int(self.tag is not None) + int(bool(self.alternatives))
+        sources = (
+            int(self.item is not None) + int(self.tag is not None) + int(bool(self.alternatives))
+        )
         if sources != 1:
             raise ValueError("Ingredient must contain exactly one of item, tag or alternatives")
         if self.item is not None and not _is_resource_location(self.item):
             raise ValueError(f"Invalid item ID: {self.item}")
         if self.tag is not None and not _is_resource_location(self.tag):
             raise ValueError(f"Invalid tag ID: {self.tag}")
-        if self.alternatives and any(not _is_resource_location(value) for value in self.alternatives):
+        if self.alternatives and any(
+            not _is_resource_location(value) for value in self.alternatives
+        ):
             raise ValueError("Every ingredient alternative must be a valid item ID")
 
 
