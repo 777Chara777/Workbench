@@ -14,11 +14,15 @@ class RecipeFormatError(ValueError):
     """Raised when JSON does not describe a supported crafting recipe."""
 
 
+class UnsupportedRecipeType(RecipeFormatError):
+    """Raised when the recipe type is valid JSON but not supported yet."""
+
+
 def parse_recipe(data: dict[str, Any], recipe_id: str) -> Recipe:
     """Parse a vanilla crafting_shaped or crafting_shapeless recipe."""
     recipe_type = data.get("type")
     if recipe_type not in {"minecraft:crafting_shaped", "minecraft:crafting_shapeless"}:
-        raise RecipeFormatError(f"Unsupported recipe type: {recipe_type!r}")
+        raise UnsupportedRecipeType(f"Unsupported recipe type: {recipe_type!r}")
     try:
         result = _parse_item_stack(data["result"])
         if recipe_type == "minecraft:crafting_shaped":
@@ -31,7 +35,7 @@ def parse_recipe(data: dict[str, Any], recipe_id: str) -> Recipe:
     except (KeyError, TypeError, AttributeError, ValueError) as exc:
         raise RecipeFormatError(f"Invalid {recipe_type!r} recipe {recipe_id!r}: {exc}") from exc
 
-    raise RecipeFormatError(f"Unsupported recipe type: {recipe_type!r}")
+    raise UnsupportedRecipeType(f"Unsupported recipe type: {recipe_type!r}")
 
 
 def serialize_recipe(recipe: Recipe) -> dict[str, Any]:

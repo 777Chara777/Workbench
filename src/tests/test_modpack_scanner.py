@@ -124,4 +124,5 @@ def test_only_data_recipe_folders_are_recipes(tmp_path) -> None:
     result = scan_modpack(tmp_path)
 
     recipe_ids = sorted(r.recipe_id for r in result.mods[0].recipes)
+
     assert recipe_ids == ["example:new_style", "example:old_style"]

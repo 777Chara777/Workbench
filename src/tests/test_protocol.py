@@ -33,6 +33,7 @@ def test_version_mismatch_returns_error() -> None:
     assert response.error is not None
     assert response.error.code == "version_mismatch"
 
+
 def _make_modpack(root: Path) -> None:
     mods = root / "mods"
     mods.mkdir()

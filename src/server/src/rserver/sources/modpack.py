@@ -187,7 +187,9 @@ def _clean_version(value: object) -> str | None:
         return None
     return value
 
+
 _RECIPE_DIRS = ("recipe", "recipes")
+
 
 def _recipe_file(archive_path: str) -> RecipeFile | None:
     parts = archive_path.split("/")
