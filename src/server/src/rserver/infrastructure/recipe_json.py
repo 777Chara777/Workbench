@@ -60,21 +60,21 @@ def _parse_ingredient(value: Any) -> Ingredient:
         for option in value:
             if not isinstance(option, dict) or "item" not in option:
                 raise ValueError("Ingredient alternatives must be item objects")
-            alternatives.append(option["item"])
+            alternatives.append(_namespaced(option["item"]))
         return Ingredient(alternatives=tuple(alternatives))
     if not isinstance(value, dict):
         raise TypeError("Ingredient must be an object or an array of objects")
     if "item" in value:
-        return Ingredient(item=value["item"])
+        return Ingredient(item=_namespaced(value["item"]))
     if "tag" in value:
-        return Ingredient(tag=value["tag"])
+        return Ingredient(tag=_namespaced(value["tag"]))
     raise ValueError("Ingredient object must contain 'item' or 'tag'")
 
 
 def _parse_item_stack(value: Any) -> ItemStack:
     if not isinstance(value, dict):
         raise TypeError("Recipe result must be an object")
-    return ItemStack(item=value["item"], count=value.get("count", 1))
+    return ItemStack(item=_namespaced(value["item"]), count=value.get("count", 1))
 
 
 def _serialize_ingredient(ingredient: Ingredient) -> dict[str, str] | list[dict[str, str]]:
@@ -90,6 +90,13 @@ def _serialize_item_stack(stack: ItemStack) -> dict[str, Any]:
     if stack.count != 1:
         result["count"] = stack.count
     return result
+
+
+def _namespaced(value: Any) -> Any:
+    """Minecraft treats IDs without namespace as minecraft:<id>."""
+    if isinstance(value, str) and value and ":" not in value:
+        return f"minecraft:{value}"
+    return value
 
 
 def load_recipe(path: str, recipe_id: str) -> Recipe:

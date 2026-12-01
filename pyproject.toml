@@ -52,7 +52,7 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 include = ["src", "packages"]
 exclude = ["**/node_modules", "**/__pycache__", "**/.*"]
 typeCheckingMode = "standard"
-pythonVersion = "3.10"
+pythonVersion = "3.14"
 venvPath = "."
 venv = ".venv"
 

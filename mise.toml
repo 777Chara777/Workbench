@@ -1,0 +1,11 @@
+[tools]
+python = "3.12"
+uv = "lastest"
+
+[tasks.check]
+description = "type-check and test"
+run = [
+    "uv run ruff check .",
+    "uv run pyright",
+    "uv run pytest",
+]
