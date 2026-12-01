@@ -7,7 +7,7 @@ import json
 import sys
 from collections import Counter
 
-from rserver.recipes.discovery import discover_recipes
+from rserver.recipes.discovery import discover_recipes, read_recipe_json
 from rserver.sources.modpack import ModpackScanError, scan_modpack
 
 
@@ -21,6 +21,10 @@ def main() -> int:
 
     recipes_parser = subparsers.add_parser("recipes", help="Classify recipes in a modpack")
     recipes_parser.add_argument("modpack", help="Path to the Minecraft modpack directory")
+    recipes_parser.add_argument("--status", choices=["parsed", "unsupported", "invalid"])
+    recipes_parser.add_argument("--type", dest="recipe_type")
+    recipes_parser.add_argument("--limit", type=int, default=0, help="Show N mathing recipes")
+    recipes_parser.add_argument("--raw", action="store_true", help="Also print the raw JSON")
 
     args = parser.parse_args()
     match args.command:
@@ -63,6 +67,20 @@ def main() -> int:
             print("Most common types not parsed:")
             for recipe_type, count in types.most_common(15):
                 print(f"  {count:5}  {recipe_type}")
+
+            if args.limit:
+                selected = [
+                    r
+                    for r in recipes
+                    if (args.status is None or r.status == args.status)
+                    and (args.recipe_type is None or r.recipe_type == args.recipe_type)
+                ][: args.limit]
+                for recipe in selected:
+                    print(f"\n# {recipe.recipe_id} [{recipe.status}] {recipe.error or ''}".rstrip())
+                    if args.raw:
+                        raw = read_recipe_json(result.modpack_path, recipe)
+                        print(json.dumps(raw, ensure_ascii=False, indent=2))
+
             return 0
 
     parser.print_help()

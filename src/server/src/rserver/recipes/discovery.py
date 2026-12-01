@@ -6,7 +6,7 @@ import json
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from rserver.infrastructure.recipe_json import (
     RecipeFormatError,
@@ -61,6 +61,12 @@ def _classify(archive: zipfile.ZipFile, mod: ModInfo, recipe_file: RecipeFile) -
     except RecipeFormatError as exc:
         return _entry(mod, recipe_file, recipe_type, "invalid", str(exc))
     return _entry(mod, recipe_file, recipe_type, "parsed")
+
+
+def read_recipe_json(modpack_path: str | Path, recipe: DiscoveredRecipe) -> Any:
+    """Read the raw JSON of one discovered recipe straight from ist JAR."""
+    with zipfile.ZipFile(Path(modpack_path) / recipe.jar_path) as archive:
+        return json.loads(archive.read(recipe.archive_path).decode("utf-8-sig"))
 
 
 def _entry(

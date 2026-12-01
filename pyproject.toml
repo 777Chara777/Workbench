@@ -46,6 +46,7 @@ select = [
     "SIM", # flake8-simplify
     "RUF", # ruff-specific rules
 ]
+ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.pyright]
 include = ["src", "packages"]
