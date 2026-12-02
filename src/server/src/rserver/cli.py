@@ -6,6 +6,12 @@ import argparse
 import json
 import sys
 from collections import Counter
+from pathlib import Path
+
+from rserver.versions import PROFILES
+from rserver.workspace.detect import detect_loader, detect_minecraft_version, find_world_name
+from rserver.workspace.export import disable_style_for, export_overlay
+from rserver.workspace.overlay import Disabled, Overlay, ResourceKey
 
 from rserver.recipes.discovery import discover_recipes, read_recipe_json
 from rserver.sources.modpack import ModpackScanError, scan_modpack
@@ -25,6 +31,18 @@ def main() -> int:
     recipes_parser.add_argument("--type", dest="recipe_type")
     recipes_parser.add_argument("--limit", type=int, default=0, help="Show N mathing recipes")
     recipes_parser.add_argument("--raw", action="store_true", help="Also print the raw JSON")
+
+    samples_parser = subparsers.add_parser("samples", help="Save a few real recipes per type")
+    samples_parser.add_argument("modpack", help="Path to the Minecraft modpack directory")
+    samples_parser.add_argument("out", help="Folder to write the sample JSON files to")
+    samples_parser.add_argument("--per-type", type=int, default=2)
+
+    disable_parser = subparsers.add_parser("disable", help="Disable recipes via a datapack")
+    disable_parser.add_argument("modpack", help="Path to the server / modpack directory")
+    disable_parser.add_argument("recipe_ids", nargs="+", help="e.g. create:crushing/amethyst_block")
+    disable_parser.add_argument("--pack", default="workbench", help="Datapack folder name")
+    disable_parser.add_argument("--mc-version", help="Overrides version detection")
+    disable_parser.add_argument("--loader", help="Overrides loader detection")
 
     args = parser.parse_args()
     match args.command:
@@ -81,6 +99,56 @@ def main() -> int:
                         raw = read_recipe_json(result.modpack_path, recipe)
                         print(json.dumps(raw, ensure_ascii=False, indent=2))
 
+            return 0
+
+        case "samples":
+            result = scan_modpack(args.modpack)
+            taken: Counter[str] = Counter()
+            for recipe in discover_recipes(result):
+                kind = recipe.recipe_type or "no_type"
+                if taken[kind] >= args.per_type:
+                    continue
+                taken[kind] += 1
+                raw = read_recipe_json(result.modpack_path, recipe)
+                safe_type = kind.replace(":", "__")
+                safe_id = recipe.recipe_id.replace(":", "__").replace("/", "__")
+                target = Path(args.out) / safe_type / f"{safe_id}.json"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(
+                    json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+                )
+            print(f"Saved {sum(taken.values())} samples to {args.out}")
+            return 0
+
+        case "disable":
+            root = Path(args.modpack)
+            try:
+                result = scan_modpack(root)
+            except ModpackScanError as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 2
+
+            version = args.mc_version or detect_minecraft_version(root)
+            profile = PROFILES.get(version or "")
+            if profile is None:
+                known_versions = ", ".join(PROFILES)
+                print(f"Unknown Minecraft version {version!r}. Use --mc-version: {known_versions}", file=sys.stderr)
+                return 2
+
+            loader = args.loader or detect_loader(result)
+            known_ids = {recipe.recipe_id for mod in result.mods for recipe in mod.recipes}
+            overlay = Overlay()
+            for recipe_id in args.recipe_ids:
+                if recipe_id not in known_ids:
+                    print(f"Warning: {recipe_id} was not found in the scanned mods", file=sys.stderr)
+                overlay.set(ResourceKey("recipe", recipe_id), Disabled())
+
+            pack_dir = root / find_world_name(root) / "datapacks" / args.pack
+            files = export_overlay(overlay, pack_dir, profile, disable_style_for(loader))
+            print(f"Loader: {loader}, Minecraft: {profile.name}")
+            for file in files:
+                print(f"  wrote {file}")
+            print('Run /reload in the game (and /datapack enable "file/<pack>" if needed).')
             return 0
 
     parser.print_help()
