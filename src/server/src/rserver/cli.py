@@ -8,13 +8,13 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from rserver.recipes.discovery import discover_recipes, read_recipe_json
+from rserver.sources.datapack import scan_datapacks
+from rserver.sources.modpack import ModpackScanError, scan_modpack
 from rserver.versions import PROFILES
 from rserver.workspace.detect import detect_loader, detect_minecraft_version, find_world_name
 from rserver.workspace.export import disable_style_for, export_overlay
 from rserver.workspace.overlay import Disabled, Overlay, ResourceKey
-
-from rserver.recipes.discovery import discover_recipes, read_recipe_json
-from rserver.sources.modpack import ModpackScanError, scan_modpack
 
 
 def main() -> int:
@@ -29,13 +29,18 @@ def main() -> int:
     recipes_parser.add_argument("modpack", help="Path to the Minecraft modpack directory")
     recipes_parser.add_argument("--status", choices=["parsed", "unsupported", "invalid"])
     recipes_parser.add_argument("--type", dest="recipe_type")
-    recipes_parser.add_argument("--limit", type=int, default=0, help="Show N mathing recipes")
+    recipes_parser.add_argument("--limit", type=int, default=0, help="Show N matching recipes")
     recipes_parser.add_argument("--raw", action="store_true", help="Also print the raw JSON")
 
     samples_parser = subparsers.add_parser("samples", help="Save a few real recipes per type")
     samples_parser.add_argument("modpack", help="Path to the Minecraft modpack directory")
     samples_parser.add_argument("out", help="Folder to write the sample JSON files to")
     samples_parser.add_argument("--per-type", type=int, default=2)
+
+    datapacks_parser = subparsers.add_parser("datapacks", help="List datapacks and recipe files")
+    datapacks_parser.add_argument("server", help="Path to the server directory")
+    datapacks_parser.add_argument("--world", help="World folder (default: server.properties)")
+    datapacks_parser.add_argument("--recipes", action="store_true", help="List every recipe file")
 
     disable_parser = subparsers.add_parser("disable", help="Disable recipes via a datapack")
     disable_parser.add_argument("modpack", help="Path to the server / modpack directory")
@@ -132,7 +137,10 @@ def main() -> int:
             profile = PROFILES.get(version or "")
             if profile is None:
                 known_versions = ", ".join(PROFILES)
-                print(f"Unknown Minecraft version {version!r}. Use --mc-version: {known_versions}", file=sys.stderr)
+                print(
+                    f"Unknown Minecraft version {version!r}. Use --mc-version: {known_versions}",
+                    file=sys.stderr,
+                )
                 return 2
 
             loader = args.loader or detect_loader(result)
@@ -140,7 +148,9 @@ def main() -> int:
             overlay = Overlay()
             for recipe_id in args.recipe_ids:
                 if recipe_id not in known_ids:
-                    print(f"Warning: {recipe_id} was not found in the scanned mods", file=sys.stderr)
+                    print(
+                        f"Warning: {recipe_id} was not found in the scanned mods", file=sys.stderr
+                    )
                 overlay.set(ResourceKey("recipe", recipe_id), Disabled())
 
             pack_dir = root / find_world_name(root) / "datapacks" / args.pack
@@ -149,6 +159,28 @@ def main() -> int:
             for file in files:
                 print(f"  wrote {file}")
             print('Run /reload in the game (and /datapack enable "file/<pack>" if needed).')
+            return 0
+
+        case "datapacks":
+            root = Path(args.server)
+            if not root.is_dir():
+                print(f"Error: not a directory: {root}", file=sys.stderr)
+                return 2
+            found = scan_datapacks(root, args.world or find_world_name(root))
+            print(f"Datapacks folder: {found.datapacks_directory}")
+            if not found.datapacks:
+                print("  (no datapacks found)")
+            for pack in found.datapacks:
+                pack_format = pack.pack_format if pack.pack_format is not None else "?"
+                print(
+                    f"  {pack.name} [{pack.kind}, pack_format {pack_format}] "
+                    f"— {len(pack.recipes)} recipe files"
+                )
+                if args.recipes:
+                    for recipe in pack.recipes:
+                        print(f"      {recipe.recipe_id}")
+            for warning in found.warnings:
+                print(f"Warning: {warning.path}: {warning.message}", file=sys.stderr)
             return 0
 
     parser.print_help()

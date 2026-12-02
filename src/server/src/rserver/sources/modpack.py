@@ -125,7 +125,7 @@ def _scan_jar(jar_path: Path, modpack_root: Path) -> ModInfo:
 
         recipes = tuple(
             sorted(
-                (recipe for name in names if (recipe := _recipe_file(name)) is not None),
+                (recipe for name in names if (recipe := recipe_from_path(name)) is not None),
                 key=lambda recipe: recipe.archive_path,
             )
         )
@@ -191,7 +191,7 @@ def _clean_version(value: object) -> str | None:
 _RECIPE_DIRS = ("recipe", "recipes")
 
 
-def _recipe_file(archive_path: str) -> RecipeFile | None:
+def recipe_from_path(archive_path: str) -> RecipeFile | None:
     parts = archive_path.split("/")
     if len(parts) < 4 or parts[0] != "data" or parts[2] not in _RECIPE_DIRS:
         return None
