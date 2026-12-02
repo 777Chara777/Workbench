@@ -6,185 +6,336 @@ import argparse
 import json
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
+from rserver.recipes.datapack_state import PackRecipe, classify_pack_recipes, find_conflicts
 from rserver.recipes.discovery import discover_recipes, read_recipe_json
-from rserver.sources.datapack import scan_datapacks
-from rserver.sources.modpack import ModpackScanError, scan_modpack
-from rserver.versions import PROFILES
+from rserver.sources.datapack import DatapackInfo, scan_datapacks
+from rserver.sources.modpack import ModpackScanError, ModpackScanResult, scan_modpack
+from rserver.versions import PROFILES, VersionProfile
 from rserver.workspace.detect import detect_loader, detect_minecraft_version, find_world_name
 from rserver.workspace.export import disable_style_for, export_overlay
-from rserver.workspace.overlay import Disabled, Overlay, ResourceKey
+from rserver.workspace.loader import load_overlay
+from rserver.workspace.overlay import Disabled, Overlay, Override, ResourceKey
 
 
-def main() -> int:
+class CliError(Exception):
+    """A problem to show to the user without a traceback."""
+
+
+@dataclass
+class _PackContext:
+    root: Path
+    pack_dir: Path
+    overlay: Overlay
+    existing: DatapackInfo | None
+
+
+def _scan(root: Path) -> ModpackScanResult:
+    try:
+        return scan_modpack(root)
+    except ModpackScanError as exc:
+        raise CliError(str(exc)) from exc
+
+
+def _open_pack(args: argparse.Namespace) -> _PackContext:
+    """Find the datapack named in --pack and load what is already in it."""
+    root = Path(args.server)
+    if not root.is_dir():
+        raise CliError(f"Not a directory: {root}")
+    world = args.world or find_world_name(root)
+    found = scan_datapacks(root, world)
+    existing = next((pack for pack in found.datapacks if pack.name == args.pack), None)
+    overlay = Overlay()
+    if existing is not None:
+        if existing.kind != "directory":
+            raise CliError(f"Datapack {args.pack!r} is a zip file; Workbench only edits folders.")
+        overlay, problems = load_overlay(root, existing)
+        for problem in problems:
+            print(f"Warning: {problem}", file=sys.stderr)
+    pack_dir = root / world / "datapacks" / args.pack
+    return _PackContext(root, pack_dir, overlay, existing)
+
+
+def _profile_for(args: argparse.Namespace, root: Path) -> VersionProfile:
+    version = args.mc_version or detect_minecraft_version(root)
+    profile = PROFILES.get(version or "")
+    if profile is None:
+        known = ", ".join(PROFILES)
+        raise CliError(f"Unknown Minecraft version {version!r}. Use --mc-version ({known})")
+    return profile
+
+
+def _warn_pack_format(existing: DatapackInfo | None, profile: VersionProfile) -> None:
+    if existing is not None and existing.pack_format not in (None, profile.pack_format):
+        print(
+            f"Warning: {existing.name} has pack_format {existing.pack_format}, "
+            f"Minecraft {profile.name} expects {profile.pack_format}",
+            file=sys.stderr,
+        )
+
+
+def _cmd_scan(args: argparse.Namespace) -> int:
+    result = _scan(Path(args.modpack))
+    if args.json:
+        print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+        return 0
+    print(f"Modpack: {result.modpack_path}")
+    print(f"Mods found: {len(result.mods)}")
+    print(f"Recipe files found: {result.recipe_count}")
+    for mod in result.mods:
+        identity = mod.mod_id or "unknown mod"
+        version = f" {mod.version}" if mod.version else ""
+        print(f"  {identity}{version} [{mod.loader}] — {len(mod.recipes)} recipes ({mod.jar_path})")
+    for warning in result.warnings:
+        print(f"Warning: {warning.path}: {warning.message}", file=sys.stderr)
+    return 0
+
+
+def _cmd_recipes(args: argparse.Namespace) -> int:
+    result = _scan(Path(args.modpack))
+    recipes = discover_recipes(result)
+    statuses = Counter(recipe.status for recipe in recipes)
+    print(f"Recipes: {len(recipes)}")
+    for status in ("parsed", "unsupported", "invalid"):
+        print(f"  {status}: {statuses[status]}")
+    types = Counter(r.recipe_type or "<no type>" for r in recipes if r.status != "parsed")
+    print("Most common types not parsed:")
+    for recipe_type, count in types.most_common(15):
+        print(f"  {count:5}  {recipe_type}")
+
+    if args.limit:
+        selected = [
+            r
+            for r in recipes
+            if (args.status is None or r.status == args.status)
+            and (args.recipe_type is None or r.recipe_type == args.recipe_type)
+        ][: args.limit]
+        for recipe in selected:
+            print(f"\n# {recipe.recipe_id} [{recipe.status}] {recipe.error or ''}".rstrip())
+            if args.raw:
+                raw = read_recipe_json(result.modpack_path, recipe)
+                print(json.dumps(raw, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_samples(args: argparse.Namespace) -> int:
+    result = _scan(Path(args.modpack))
+    taken: Counter[str] = Counter()
+    for recipe in discover_recipes(result):
+        kind = recipe.recipe_type or "no_type"
+        if taken[kind] >= args.per_type:
+            continue
+        taken[kind] += 1
+        raw = read_recipe_json(result.modpack_path, recipe)
+        safe_type = kind.replace(":", "__")
+        safe_id = recipe.recipe_id.replace(":", "__").replace("/", "__")
+        target = Path(args.out) / safe_type / f"{safe_id}.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"Saved {sum(taken.values())} samples to {args.out}")
+    return 0
+
+
+def _cmd_datapacks(args: argparse.Namespace) -> int:
+    root = Path(args.server)
+    if not root.is_dir():
+        raise CliError(f"Not a directory: {root}")
+    found = scan_datapacks(root, args.world or find_world_name(root))
+
+    items: list[PackRecipe] = []
+    if args.classify:
+        scan = _scan(root)
+        base_ids = {recipe.recipe_id for mod in scan.mods for recipe in mod.recipes}
+        items = classify_pack_recipes(root, found, base_ids)
+    kind_by_file = {(item.pack, item.archive_path): item.kind for item in items}
+
+    print(f"Datapacks folder: {found.datapacks_directory}")
+    if not found.datapacks:
+        print("  (no datapacks found)")
+    for pack in found.datapacks:
+        pack_format = pack.pack_format if pack.pack_format is not None else "?"
+        print(
+            f"  {pack.name} [{pack.kind}, pack_format {pack_format}] "
+            f"— {len(pack.recipes)} recipe files"
+        )
+        if args.classify:
+            counts = Counter(item.kind for item in items if item.pack == pack.name)
+            if counts:
+                print("      " + ", ".join(f"{kind}: {n}" for kind, n in sorted(counts.items())))
+        if args.recipes:
+            for recipe in pack.recipes:
+                kind = kind_by_file.get((pack.name, recipe.archive_path))
+                print(f"      {recipe.recipe_id}" + (f"  [{kind}]" if kind else ""))
+    for recipe_id, names in find_conflicts(items).items():
+        print(f"Conflict: {recipe_id} is in {', '.join(names)}")
+    for warning in found.warnings:
+        print(f"Warning: {warning.path}: {warning.message}", file=sys.stderr)
+    return 0
+
+
+def _cmd_list(args: argparse.Namespace) -> int:
+    ctx = _open_pack(args)
+    if ctx.existing is None:
+        raise CliError(f"Datapack {args.pack!r} was not found in {ctx.pack_dir.parent}")
+    rows = sorted(
+        (
+            ("disabled" if isinstance(entry, Disabled) else "custom", key.id)
+            for key, entry in ctx.overlay.entries.items()
+        ),
+        key=lambda row: row[1],
+    )
+    counts = Counter(label for label, _ in rows)
+    print(f"Datapack {args.pack}: {counts['disabled']} disabled, {counts['custom']} custom")
+    for label, recipe_id in rows:
+        print(f"  {label:8}  {recipe_id}")
+    return 0
+
+
+def _cmd_disable(args: argparse.Namespace) -> int:
+    ctx = _open_pack(args)
+    profile = _profile_for(args, ctx.root)
+    _warn_pack_format(ctx.existing, profile)
+    scan = _scan(ctx.root)
+    loader = args.loader or detect_loader(scan)
+    base_ids = {recipe.recipe_id for mod in scan.mods for recipe in mod.recipes}
+
+    changed = 0
+    for recipe_id in args.recipe_ids:
+        key = ResourceKey("recipe", recipe_id)
+        current = ctx.overlay.entries.get(key)
+        if isinstance(current, Disabled):
+            print(f"Skip: {recipe_id} is already disabled in {args.pack}")
+            continue
+        if isinstance(current, Override) and not args.force:
+            print(
+                f"Skip: {recipe_id} has a custom recipe in {args.pack} "
+                "(use --force to replace it with a disabled one)",
+                file=sys.stderr,
+            )
+            continue
+        if recipe_id not in base_ids and not recipe_id.startswith("minecraft:"):
+            print(f"Warning: {recipe_id} was not found in the scanned mods", file=sys.stderr)
+        ctx.overlay.set(key, Disabled())
+        changed += 1
+
+    if not changed:
+        print("Nothing to change.")
+        return 0
+    result = export_overlay(ctx.overlay, ctx.pack_dir, profile, disable_style_for(loader))
+    print(f"Loader: {loader}, Minecraft: {profile.name}")
+    for file in result.written:
+        print(f"  wrote {file}")
+    print('Run /reload in the game (and /datapack enable "file/<pack>" if needed).')
+    return 0
+
+
+def _cmd_restore(args: argparse.Namespace) -> int:
+    ctx = _open_pack(args)
+    if ctx.existing is None:
+        raise CliError(f"Datapack {args.pack!r} was not found in {ctx.pack_dir.parent}")
+    profile = _profile_for(args, ctx.root)
+    _warn_pack_format(ctx.existing, profile)
+
+    changed = 0
+    for recipe_id in args.recipe_ids:
+        key = ResourceKey("recipe", recipe_id)
+        if key not in ctx.overlay.entries:
+            print(f"Skip: {recipe_id} is not in {args.pack}", file=sys.stderr)
+            continue
+        ctx.overlay.set(key, None)
+        changed += 1
+
+    if not changed:
+        print("Nothing to change.")
+        return 0
+    result = export_overlay(ctx.overlay, ctx.pack_dir, profile, "empty_object")
+    for file in result.deleted:
+        print(f"  deleted {file}")
+    print("The original recipes are visible again after /reload.")
+    return 0
+
+
+def _add_pack_options(
+    parser: argparse.ArgumentParser, *, default_pack: str | None, with_version: bool = True
+) -> None:
+    parser.add_argument("server", help="Path to the server directory")
+    parser.add_argument(
+        "--pack",
+        default=default_pack,
+        required=default_pack is None,
+        help="Datapack folder name",
+    )
+    parser.add_argument("--world", help="World folder (default: level-name from server.properties)")
+    if with_version:
+        parser.add_argument("--mc-version", help="Overrides version detection")
+
+
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Minecraft Recipe Workbench server")
     subparsers = parser.add_subparsers(dest="command")
 
-    scan_parser = subparsers.add_parser("scan", help="Scan a modpack's mods directory")
-    scan_parser.add_argument("modpack", help="Path to the Minecraft modpack directory")
-    scan_parser.add_argument("--json", action="store_true", help="Print the scan result as JSON")
+    scan = subparsers.add_parser("scan", help="Scan a modpack's mods directory")
+    scan.add_argument("modpack", help="Path to the Minecraft modpack directory")
+    scan.add_argument("--json", action="store_true", help="Print the scan result as JSON")
 
-    recipes_parser = subparsers.add_parser("recipes", help="Classify recipes in a modpack")
-    recipes_parser.add_argument("modpack", help="Path to the Minecraft modpack directory")
-    recipes_parser.add_argument("--status", choices=["parsed", "unsupported", "invalid"])
-    recipes_parser.add_argument("--type", dest="recipe_type")
-    recipes_parser.add_argument("--limit", type=int, default=0, help="Show N matching recipes")
-    recipes_parser.add_argument("--raw", action="store_true", help="Also print the raw JSON")
+    recipes = subparsers.add_parser("recipes", help="Classify recipes in a modpack")
+    recipes.add_argument("modpack", help="Path to the Minecraft modpack directory")
+    recipes.add_argument("--status", choices=["parsed", "unsupported", "invalid"])
+    recipes.add_argument("--type", dest="recipe_type")
+    recipes.add_argument("--limit", type=int, default=0, help="Show N matching recipes")
+    recipes.add_argument("--raw", action="store_true", help="Also print the raw JSON")
 
-    samples_parser = subparsers.add_parser("samples", help="Save a few real recipes per type")
-    samples_parser.add_argument("modpack", help="Path to the Minecraft modpack directory")
-    samples_parser.add_argument("out", help="Folder to write the sample JSON files to")
-    samples_parser.add_argument("--per-type", type=int, default=2)
+    samples = subparsers.add_parser("samples", help="Save a few real recipes per type")
+    samples.add_argument("modpack", help="Path to the Minecraft modpack directory")
+    samples.add_argument("out", help="Folder to write the sample JSON files to")
+    samples.add_argument("--per-type", type=int, default=2)
 
-    datapacks_parser = subparsers.add_parser("datapacks", help="List datapacks and recipe files")
-    datapacks_parser.add_argument("server", help="Path to the server directory")
-    datapacks_parser.add_argument("--world", help="World folder (default: server.properties)")
-    datapacks_parser.add_argument("--recipes", action="store_true", help="List every recipe file")
+    datapacks = subparsers.add_parser("datapacks", help="List datapacks and recipe files")
+    datapacks.add_argument("server", help="Path to the server directory")
+    datapacks.add_argument("--world", help="World folder (default: server.properties)")
+    datapacks.add_argument("--recipes", action="store_true", help="List every recipe file")
+    datapacks.add_argument("--classify", action="store_true", help="Classify recipe files")
 
-    disable_parser = subparsers.add_parser("disable", help="Disable recipes via a datapack")
-    disable_parser.add_argument("modpack", help="Path to the server / modpack directory")
-    disable_parser.add_argument("recipe_ids", nargs="+", help="e.g. create:crushing/amethyst_block")
-    disable_parser.add_argument("--pack", default="workbench", help="Datapack folder name")
-    disable_parser.add_argument("--mc-version", help="Overrides version detection")
-    disable_parser.add_argument("--loader", help="Overrides loader detection")
+    listing = subparsers.add_parser("list", help="Show what a datapack disables or replaces")
+    _add_pack_options(listing, default_pack=None, with_version=False)
 
+    disable = subparsers.add_parser("disable", help="Disable recipes via a datapack")
+    _add_pack_options(disable, default_pack="workbench")
+    disable.add_argument("recipe_ids", nargs="+", help="e.g. create:crushing/amethyst_block")
+    disable.add_argument("--loader", help="Overrides loader detection")
+    disable.add_argument("--force", action="store_true", help="Replace a custom recipe")
+
+    restore = subparsers.add_parser("restore", help="Bring recipes back by removing their files")
+    _add_pack_options(restore, default_pack="workbench")
+    restore.add_argument("recipe_ids", nargs="+", help="e.g. create:crushing/amethyst_block")
+    return parser
+
+
+_COMMANDS = {
+    "scan": _cmd_scan,
+    "recipes": _cmd_recipes,
+    "samples": _cmd_samples,
+    "datapacks": _cmd_datapacks,
+    "list": _cmd_list,
+    "disable": _cmd_disable,
+    "restore": _cmd_restore,
+}
+
+
+def main() -> int:
+    parser = _build_parser()
     args = parser.parse_args()
-    match args.command:
-        case "scan":
-            try:
-                result = scan_modpack(args.modpack)
-            except ModpackScanError as exc:
-                print(f"Error: {exc}", file=sys.stderr)
-                return 2
-
-            if args.json:
-                print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
-            else:
-                print(f"Modpack: {result.modpack_path}")
-                print(f"Mods found: {len(result.mods)}")
-                print(f"Recipe files found: {result.recipe_count}")
-                for mod in result.mods:
-                    identity = mod.mod_id or "unknown mod"
-                    version = f" {mod.version}" if mod.version else ""
-                    print(
-                        f"  {identity}{version} [{mod.loader}] — "
-                        f"{len(mod.recipes)} recipes ({mod.jar_path})"
-                    )
-                for warning in result.warnings:
-                    print(f"Warning: {warning.path}: {warning.message}", file=sys.stderr)
-            return 0
-
-        case "recipes":
-            try:
-                result = scan_modpack(args.modpack)
-            except ModpackScanError as exc:
-                print(f"Error: {exc}", file=sys.stderr)
-                return 2
-            recipes = discover_recipes(result)
-            statuses = Counter(recipe.status for recipe in recipes)
-            print(f"Recipes: {len(recipes)}")
-            for status in ("parsed", "unsupported", "invalid"):
-                print(f"  {status}: {statuses[status]}")
-            types = Counter(r.recipe_type or "<no type>" for r in recipes if r.status != "parsed")
-            print("Most common types not parsed:")
-            for recipe_type, count in types.most_common(15):
-                print(f"  {count:5}  {recipe_type}")
-
-            if args.limit:
-                selected = [
-                    r
-                    for r in recipes
-                    if (args.status is None or r.status == args.status)
-                    and (args.recipe_type is None or r.recipe_type == args.recipe_type)
-                ][: args.limit]
-                for recipe in selected:
-                    print(f"\n# {recipe.recipe_id} [{recipe.status}] {recipe.error or ''}".rstrip())
-                    if args.raw:
-                        raw = read_recipe_json(result.modpack_path, recipe)
-                        print(json.dumps(raw, ensure_ascii=False, indent=2))
-
-            return 0
-
-        case "samples":
-            result = scan_modpack(args.modpack)
-            taken: Counter[str] = Counter()
-            for recipe in discover_recipes(result):
-                kind = recipe.recipe_type or "no_type"
-                if taken[kind] >= args.per_type:
-                    continue
-                taken[kind] += 1
-                raw = read_recipe_json(result.modpack_path, recipe)
-                safe_type = kind.replace(":", "__")
-                safe_id = recipe.recipe_id.replace(":", "__").replace("/", "__")
-                target = Path(args.out) / safe_type / f"{safe_id}.json"
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(
-                    json.dumps(raw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-                )
-            print(f"Saved {sum(taken.values())} samples to {args.out}")
-            return 0
-
-        case "disable":
-            root = Path(args.modpack)
-            try:
-                result = scan_modpack(root)
-            except ModpackScanError as exc:
-                print(f"Error: {exc}", file=sys.stderr)
-                return 2
-
-            version = args.mc_version or detect_minecraft_version(root)
-            profile = PROFILES.get(version or "")
-            if profile is None:
-                known_versions = ", ".join(PROFILES)
-                print(
-                    f"Unknown Minecraft version {version!r}. Use --mc-version: {known_versions}",
-                    file=sys.stderr,
-                )
-                return 2
-
-            loader = args.loader or detect_loader(result)
-            known_ids = {recipe.recipe_id for mod in result.mods for recipe in mod.recipes}
-            overlay = Overlay()
-            for recipe_id in args.recipe_ids:
-                if recipe_id not in known_ids:
-                    print(
-                        f"Warning: {recipe_id} was not found in the scanned mods", file=sys.stderr
-                    )
-                overlay.set(ResourceKey("recipe", recipe_id), Disabled())
-
-            pack_dir = root / find_world_name(root) / "datapacks" / args.pack
-            files = export_overlay(overlay, pack_dir, profile, disable_style_for(loader))
-            print(f"Loader: {loader}, Minecraft: {profile.name}")
-            for file in files:
-                print(f"  wrote {file}")
-            print('Run /reload in the game (and /datapack enable "file/<pack>" if needed).')
-            return 0
-
-        case "datapacks":
-            root = Path(args.server)
-            if not root.is_dir():
-                print(f"Error: not a directory: {root}", file=sys.stderr)
-                return 2
-            found = scan_datapacks(root, args.world or find_world_name(root))
-            print(f"Datapacks folder: {found.datapacks_directory}")
-            if not found.datapacks:
-                print("  (no datapacks found)")
-            for pack in found.datapacks:
-                pack_format = pack.pack_format if pack.pack_format is not None else "?"
-                print(
-                    f"  {pack.name} [{pack.kind}, pack_format {pack_format}] "
-                    f"— {len(pack.recipes)} recipe files"
-                )
-                if args.recipes:
-                    for recipe in pack.recipes:
-                        print(f"      {recipe.recipe_id}")
-            for warning in found.warnings:
-                print(f"Warning: {warning.path}: {warning.message}", file=sys.stderr)
-            return 0
-
-    parser.print_help()
-    return 0
+    handler = _COMMANDS.get(args.command)
+    if handler is None:
+        parser.print_help()
+        return 0
+    try:
+        return handler(args)
+    except CliError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
