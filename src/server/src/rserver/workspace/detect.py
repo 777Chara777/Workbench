@@ -23,13 +23,23 @@ def detect_minecraft_version(root: Path) -> str | None:
     return match.group(1) if match else None
 
 
-def find_world_name(root: Path) -> str:
+def read_properties(root: Path) -> dict[str, str]:
+    """Read ``server.properties``. A missing file gives an empty dict."""
     try:
-        lines = (root / "server.properties").read_text(encoding="utf-8").splitlines()
+        text = (root / "server.properties").read_text(encoding="utf-8")
     except OSError:
-        return "world"
-    for line in lines:
-        key, separator, value = line.partition("=")
-        if separator and key.strip() == "level-name":
-            return value.strip() or "world"
-    return "world"
+        return {}
+    properties: dict[str, str] = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", "!")):
+            continue
+        key, separator, value = stripped.partition("=")
+        if separator:
+            # Java escapes some characters in .properties files, e.g. "a\:b" means "a:b".
+            properties[key.strip()] = re.sub(r"\\([:=#! \\])", r"\1", value.strip())
+    return properties
+
+
+def find_world_name(root: Path) -> str:
+    return read_properties(root).get("level-name") or "world"

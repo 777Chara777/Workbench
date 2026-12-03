@@ -21,6 +21,7 @@ from rserver.workspace.detect import detect_loader, detect_minecraft_version, fi
 from rserver.workspace.export import disable_style_for, export_overlay
 from rserver.workspace.loader import load_overlay
 from rserver.workspace.overlay import Disabled, Overlay, Override, ResourceKey
+from rserver.workspace.rcon import RconClient, RconError, resolve_rcon
 
 
 class CliError(Exception):
@@ -238,7 +239,7 @@ def _cmd_disable(args: argparse.Namespace) -> int:
     print(f"Loader: {loader}, Minecraft: {profile.name}")
     for file in result.written:
         print(f"  wrote {file}")
-    print('Run /reload in the game (and /datapack enable "file/<pack>" if needed).')
+    _reload_or_hint(args, ctx.root)
     return 0
 
 
@@ -263,7 +264,7 @@ def _cmd_restore(args: argparse.Namespace) -> int:
     result = export_overlay(ctx.overlay, ctx.pack_dir, profile, "empty_object")
     for file in result.deleted:
         print(f"  deleted {file}")
-    print("The original recipes are visible again after /reload.")
+    _reload_or_hint(args, ctx.root)
     return 0
 
 
@@ -347,8 +348,36 @@ def _cmd_edit(args: argparse.Namespace) -> int:
     result = export_overlay(ctx.overlay, ctx.pack_dir, profile, disable_style_for(loader))
     for file in result.written:
         print(f"  wrote {file}")
-    print("Run /reload in the game.")
+    _reload_or_hint(args, ctx.root)
     return 0
+
+
+def _reload_or_hint(args: argparse.Namespace, root: Path) -> None:
+    """Reload the datapacks on the running server over RCON, or remind the user to."""
+    if not args.reload:
+        print("Run /reload in the game, or add --reload to do it from here.")
+        return
+    try:
+        settings = resolve_rcon(root, args.rcon_host, args.rcon_port, args.rcon_password)
+        with RconClient(settings.host, settings.port, settings.password) as rcon:
+            reply = rcon.command("reload")
+    except RconError as exc:
+        print(f"Warning: the files were written, but the reload failed: {exc}", file=sys.stderr)
+        print("Run /reload in the game yourself.", file=sys.stderr)
+        return
+    print(
+        f"Sent reload to {settings.host}:{settings.port}. The server said: {reply or '(nothing)'}"
+    )
+
+
+def _add_reload_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--reload", action="store_true", help="Send /reload to the server (RCON)")
+    parser.add_argument("--rcon-host", help="RCON host (default: 127.0.0.1)")
+    parser.add_argument("--rcon-port", type=int, help="RCON port (default: server.properties)")
+    parser.add_argument(
+        "--rcon-password",
+        help="RCON password (default: server.properties or WORKBENCH_RCON_PASSWORD)",
+    )
 
 
 def _add_pack_options(
@@ -400,6 +429,7 @@ def _build_parser() -> argparse.ArgumentParser:
     disable.add_argument("recipe_ids", nargs="+", help="e.g. create:crushing/amethyst_block")
     disable.add_argument("--loader", help="Overrides loader detection")
     disable.add_argument("--force", action="store_true", help="Replace a custom recipe")
+    _add_reload_options(disable)
 
     edit = subparsers.add_parser("edit", help="Change fields of a recipe, keeping all others")
     _add_pack_options(edit, default_pack="workbench")
@@ -415,10 +445,12 @@ def _build_parser() -> argparse.ArgumentParser:
     edit.add_argument("--dry-run", action="store_true", help="Show the change, write nothing")
     edit.add_argument("--add", action="store_true", help="Allow creating fields that do not exist")
     edit.add_argument("--loader", help="Overrides loader detection")
+    _add_reload_options(edit)
 
     restore = subparsers.add_parser("restore", help="Bring recipes back by removing their files")
     _add_pack_options(restore, default_pack="workbench")
     restore.add_argument("recipe_ids", nargs="+", help="e.g. create:crushing/amethyst_block")
+    _add_reload_options(restore)
     return parser
 
 

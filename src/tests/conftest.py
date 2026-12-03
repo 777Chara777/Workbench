@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import socket
+import struct
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -49,3 +52,79 @@ def profile(request: pytest.FixtureRequest) -> VersionProfile:
 @pytest.fixture
 def modpack(tmp_path: Path, profile: VersionProfile) -> ModpackBuilder:
     return ModpackBuilder(tmp_path, profile)
+
+
+class FakeRconServer:
+    """Speaks just enough RCON to test the client: auth, then commands."""
+
+    def __init__(self, password: str = "secret", reply: str = "Reloading!") -> None:
+        self.password = password
+        self.reply = reply
+        self.commands: list[str] = []
+        self._listener = socket.socket()
+        self._listener.bind(("127.0.0.1", 0))
+        self._listener.listen(5)
+        self.port: int = self._listener.getsockname()[1]
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def close(self) -> None:
+        self._listener.close()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                connection, _ = self._listener.accept()
+            except OSError:
+                return
+            with connection:
+                self._handle(connection)
+
+    def _handle(self, connection: socket.socket) -> None:
+        try:
+            while (packet := self._read(connection)) is not None:
+                request_id, kind, body = packet
+                if kind == 3:
+                    accepted = body == self.password
+                    self._send(connection, request_id if accepted else -1, 2, "")
+                elif kind == 2:
+                    self.commands.append(body)
+                    self._send(connection, request_id, 0, self.reply)
+        except OSError:
+            return
+
+    @staticmethod
+    def _read(connection: socket.socket) -> tuple[int, int, str] | None:
+        header = connection.recv(4)
+        if len(header) < 4:
+            return None
+        (length,) = struct.unpack("<i", header)
+        data = b""
+        while len(data) < length:
+            chunk = connection.recv(length - len(data))
+            if not chunk:
+                return None
+            data += chunk
+        request_id, kind = struct.unpack("<ii", data[:8])
+        return request_id, kind, data[8:-2].decode("utf-8")
+
+    @staticmethod
+    def _send(connection: socket.socket, request_id: int, kind: int, body: str) -> None:
+        payload = struct.pack("<ii", request_id, kind) + body.encode("utf-8") + b"\x00\x00"
+        connection.sendall(struct.pack("<i", len(payload)) + payload)
+
+
+@pytest.fixture
+def rcon_server():
+    server = FakeRconServer()
+    yield server
+    server.close()
+
+
+@pytest.fixture
+def closed_port() -> int:
+    """A local port where nothing is listening."""
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port: int = probe.getsockname()[1]
+    probe.close()
+    return port
