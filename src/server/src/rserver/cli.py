@@ -10,10 +10,16 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from rserver.recipes.datapack_state import PackRecipe, classify_pack_recipes, find_conflicts
+from rserver.recipes.datapack_state import (
+    PackRecipe,
+    classify_pack_recipes,
+    find_conflicts,
+    read_pack_json,
+)
 from rserver.recipes.discovery import discover_recipes, read_recipe_json
 from rserver.recipes.editing import EditError, apply_edits, json_diff
-from rserver.recipes.lookup import find_jar_recipes, read_jar_recipe
+from rserver.recipes.lookup import find_jar_recipes, iter_jar_recipe_json, read_jar_recipe
+from rserver.recipes.search import SearchHit, search_recipe
 from rserver.sources.datapack import DatapackInfo, scan_datapacks
 from rserver.sources.modpack import ModpackScanError, ModpackScanResult, scan_modpack
 from rserver.versions import PROFILES, VersionProfile
@@ -370,6 +376,59 @@ def _reload_or_hint(args: argparse.Namespace, root: Path) -> None:
     )
 
 
+def _cmd_find(args: argparse.Namespace) -> int:
+    root = Path(args.server)
+    if not root.is_dir():
+        raise CliError(f"Not a directory: {root}")
+    scan = _scan(root)
+
+    def wanted(recipe_id: str) -> bool:
+        return args.namespace is None or recipe_id.partition(":")[0] == args.namespace
+
+    hits: list[SearchHit] = []
+    for mod, recipe, data in iter_jar_recipe_json(scan):
+        if wanted(recipe.recipe_id):
+            hit = search_recipe(
+                recipe.recipe_id, mod.jar_path, data, args.query, exact=args.exact, role=args.role
+            )
+            if hit is not None:
+                hits.append(hit)
+    for pack in scan_datapacks(root, args.world or find_world_name(root)).datapacks:
+        for recipe in pack.recipes:
+            if not wanted(recipe.recipe_id):
+                continue
+            try:
+                data = read_pack_json(root, pack, recipe.archive_path)
+            except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+                continue
+            hit = search_recipe(
+                recipe.recipe_id,
+                f"pack {pack.name}",
+                data,
+                args.query,
+                exact=args.exact,
+                role=args.role,
+            )
+            if hit is not None:
+                hits.append(hit)
+
+    if args.recipe_type:
+        hits = [hit for hit in hits if hit.recipe_type == args.recipe_type]
+    hits.sort(key=lambda hit: (hit.recipe_id, hit.source))
+    shown = hits if args.limit <= 0 else hits[: args.limit]
+    for hit in shown:
+        print(f"{hit.recipe_id}  [{hit.recipe_type or '?'}]  {hit.source}")
+        for mention in hit.mentions[:3]:
+            print(f"    {mention.role:6}  {mention.path} = {mention.value}")
+        if len(hit.mentions) > 3:
+            print(f"    ... and {len(hit.mentions) - 3} more")
+    suffix = f" (showing {len(shown)})" if len(shown) < len(hits) else ""
+    print(f"Recipes found: {len(hits)}{suffix}")
+    if shown:
+        print("Change one with: server edit <server> <recipe id> --set PATH=VALUE")
+    return 0
+
+
 def _add_reload_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--reload", action="store_true", help="Send /reload to the server (RCON)")
     parser.add_argument("--rcon-host", help="RCON host (default: 127.0.0.1)")
@@ -421,6 +480,16 @@ def _build_parser() -> argparse.ArgumentParser:
     datapacks.add_argument("--recipes", action="store_true", help="List every recipe file")
     datapacks.add_argument("--classify", action="store_true", help="Classify recipe files")
 
+    find = subparsers.add_parser("find", help="Find recipes that use or make an item")
+    find.add_argument("server", help="Path to the server directory")
+    find.add_argument("query", help="Item, fluid or tag, e.g. amethyst or minecraft:amethyst_shard")
+    find.add_argument("--role", choices=["any", "input", "output"], default="any")
+    find.add_argument("--exact", action="store_true", help="Match the whole ID, not a part of it")
+    find.add_argument("--type", dest="recipe_type", help="Only this recipe type")
+    find.add_argument("--namespace", help="Only recipes whose ID starts with this namespace")
+    find.add_argument("--limit", type=int, default=30, help="Show at most N recipes (0 = all)")
+    find.add_argument("--world", help="World folder (default: server.properties)")
+
     listing = subparsers.add_parser("list", help="Show what a datapack disables or replaces")
     _add_pack_options(listing, default_pack=None, with_version=False)
 
@@ -459,6 +528,7 @@ _COMMANDS = {
     "recipes": _cmd_recipes,
     "samples": _cmd_samples,
     "datapacks": _cmd_datapacks,
+    "find": _cmd_find,
     "list": _cmd_list,
     "disable": _cmd_disable,
     "edit": _cmd_edit,
