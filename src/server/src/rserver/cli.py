@@ -5,12 +5,15 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import zipfile
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 from rserver.recipes.datapack_state import PackRecipe, classify_pack_recipes, find_conflicts
 from rserver.recipes.discovery import discover_recipes, read_recipe_json
+from rserver.recipes.editing import EditError, apply_edits, json_diff
+from rserver.recipes.lookup import find_jar_recipes, read_jar_recipe
 from rserver.sources.datapack import DatapackInfo, scan_datapacks
 from rserver.sources.modpack import ModpackScanError, ModpackScanResult, scan_modpack
 from rserver.versions import PROFILES, VersionProfile
@@ -30,6 +33,7 @@ class _PackContext:
     pack_dir: Path
     overlay: Overlay
     existing: DatapackInfo | None
+    available: list[str]
 
 
 def _scan(root: Path) -> ModpackScanResult:
@@ -55,7 +59,15 @@ def _open_pack(args: argparse.Namespace) -> _PackContext:
         for problem in problems:
             print(f"Warning: {problem}", file=sys.stderr)
     pack_dir = root / world / "datapacks" / args.pack
-    return _PackContext(root, pack_dir, overlay, existing)
+    available = [pack.name for pack in found.datapacks]
+    return _PackContext(root, pack_dir, overlay, existing, available)
+
+
+def _require_existing(ctx: _PackContext, name: str) -> DatapackInfo:
+    if ctx.existing is None:
+        available = ", ".join(ctx.available) or "none"
+        raise CliError(f"Datapack {name!r} was not found. Available: {available}")
+    return ctx.existing
 
 
 def _profile_for(args: argparse.Namespace, root: Path) -> VersionProfile:
@@ -177,8 +189,7 @@ def _cmd_datapacks(args: argparse.Namespace) -> int:
 
 def _cmd_list(args: argparse.Namespace) -> int:
     ctx = _open_pack(args)
-    if ctx.existing is None:
-        raise CliError(f"Datapack {args.pack!r} was not found in {ctx.pack_dir.parent}")
+    _require_existing(ctx, args.pack)
     rows = sorted(
         (
             ("disabled" if isinstance(entry, Disabled) else "custom", key.id)
@@ -233,8 +244,7 @@ def _cmd_disable(args: argparse.Namespace) -> int:
 
 def _cmd_restore(args: argparse.Namespace) -> int:
     ctx = _open_pack(args)
-    if ctx.existing is None:
-        raise CliError(f"Datapack {args.pack!r} was not found in {ctx.pack_dir.parent}")
+    _require_existing(ctx, args.pack)
     profile = _profile_for(args, ctx.root)
     _warn_pack_format(ctx.existing, profile)
 
@@ -254,6 +264,90 @@ def _cmd_restore(args: argparse.Namespace) -> int:
     for file in result.deleted:
         print(f"  deleted {file}")
     print("The original recipes are visible again after /reload.")
+    return 0
+
+
+def _split_edit(item: str) -> tuple[str, str]:
+    path, separator, value = item.partition("=")
+    if not separator or not path.strip():
+        raise CliError(f"Use --set path=value, got {item!r}")
+    return path.strip(), value
+
+
+def _cmd_edit(args: argparse.Namespace) -> int:
+    ctx = _open_pack(args)
+    profile = _profile_for(args, ctx.root)
+    _warn_pack_format(ctx.existing, profile)
+    scan = _scan(ctx.root)
+    edits = [_split_edit(item) for item in args.edits]
+    key = ResourceKey("recipe", args.recipe_id)
+    current = ctx.overlay.entries.get(key)
+
+    if isinstance(current, Override):
+        original = current.data
+        source = f"{args.pack} (datapack)"
+    else:
+        matches = find_jar_recipes(scan, args.recipe_id)
+        if not matches:
+            raise CliError(
+                f"Recipe {args.recipe_id} was not found in the scanned mods. "
+                "Vanilla recipes are not scanned yet."
+            )
+        mod, recipe_file = matches[0]
+        if len(matches) > 1:
+            jars = ", ".join(m.jar_path for m, _ in matches)
+            print(f"Warning: {args.recipe_id} exists in several JARs ({jars}); using the first")
+        try:
+            loaded = read_jar_recipe(scan.modpack_path, mod, recipe_file)
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+            raise CliError(f"Could not read {recipe_file.archive_path}: {exc}") from exc
+        if not isinstance(loaded, dict):
+            raise CliError(f"{args.recipe_id} is not a JSON object")
+        original = loaded
+        source = mod.jar_path
+        if isinstance(current, Disabled):
+            print(
+                f"Note: {args.recipe_id} is disabled in {args.pack}; it will become a custom recipe"
+            )
+
+    try:
+        patched, created = apply_edits(original, edits)
+    except EditError as exc:
+        raise CliError(str(exc)) from exc
+    if created and not args.add:
+        raise CliError(
+            f"{', '.join(created)} does not exist in the recipe. "
+            "Check the spelling, or add --add to create the field."
+        )
+
+    diff = json_diff(original, patched, source, f"{args.pack} (new)")
+    if not diff:
+        print("No changes: the values are already the same.")
+        return 0
+    print("\n".join(diff))
+
+    found = scan_datapacks(ctx.root, args.world or find_world_name(ctx.root))
+    others = [
+        pack.name
+        for pack in found.datapacks
+        if pack.name != args.pack and any(r.recipe_id == args.recipe_id for r in pack.recipes)
+    ]
+    if others:
+        print(
+            f"Warning: {args.recipe_id} is also defined in {', '.join(others)}. "
+            "Which pack wins depends on the pack order in the world.",
+            file=sys.stderr,
+        )
+    if args.dry_run:
+        print("Dry run: nothing was written.")
+        return 0
+
+    ctx.overlay.set(key, Override(patched))
+    loader = args.loader or detect_loader(scan)
+    result = export_overlay(ctx.overlay, ctx.pack_dir, profile, disable_style_for(loader))
+    for file in result.written:
+        print(f"  wrote {file}")
+    print("Run /reload in the game.")
     return 0
 
 
@@ -307,6 +401,21 @@ def _build_parser() -> argparse.ArgumentParser:
     disable.add_argument("--loader", help="Overrides loader detection")
     disable.add_argument("--force", action="store_true", help="Replace a custom recipe")
 
+    edit = subparsers.add_parser("edit", help="Change fields of a recipe, keeping all others")
+    _add_pack_options(edit, default_pack="workbench")
+    edit.add_argument("recipe_id", help="e.g. create:crushing/amethyst_block")
+    edit.add_argument(
+        "--set",
+        dest="edits",
+        action="append",
+        required=True,
+        metavar="PATH=VALUE",
+        help="e.g. processingTime=200 or results.0.count=4 (repeat for several fields)",
+    )
+    edit.add_argument("--dry-run", action="store_true", help="Show the change, write nothing")
+    edit.add_argument("--add", action="store_true", help="Allow creating fields that do not exist")
+    edit.add_argument("--loader", help="Overrides loader detection")
+
     restore = subparsers.add_parser("restore", help="Bring recipes back by removing their files")
     _add_pack_options(restore, default_pack="workbench")
     restore.add_argument("recipe_ids", nargs="+", help="e.g. create:crushing/amethyst_block")
@@ -320,6 +429,7 @@ _COMMANDS = {
     "datapacks": _cmd_datapacks,
     "list": _cmd_list,
     "disable": _cmd_disable,
+    "edit": _cmd_edit,
     "restore": _cmd_restore,
 }
 

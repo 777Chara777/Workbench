@@ -62,6 +62,7 @@ def test_same_recipe_in_two_packs_is_a_conflict(modpack) -> None:
 
     assert find_conflicts(items) == {"create:a": ["one", "two"]}
 
+
 def test_namespace_without_a_scanned_mod_is_unknown(modpack) -> None:
     modpack.add_datapack(
         "tweaks",
