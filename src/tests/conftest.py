@@ -24,13 +24,17 @@ class ModpackBuilder:
         namespace, _, path = recipe_id.partition(":")
         return f"data/{namespace}/{self.profile.recipe_dir}/{path}.json"
 
-    def add_mod(self, mod_id: str, recipes: dict[str, Any]) -> None:
+    def add_mod(
+        self, mod_id: str, recipes: dict[str, Any], files: dict[str, str] | None = None
+    ) -> None:
         mods = self.root / "mods"
         mods.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(mods / f"{mod_id}.jar", "w") as jar:
             jar.writestr("fabric.mod.json", json.dumps({"id": mod_id}))
             for recipe_id, data in recipes.items():
                 jar.writestr(self.recipe_path(recipe_id), json.dumps(data))
+            for name, content in (files or {}).items():
+                jar.writestr(name, content)
 
     def add_datapack(self, name: str, recipes: dict[str, Any]) -> Path:
         pack = self.root / "world" / "datapacks" / name

@@ -19,8 +19,8 @@ STONECUTTING: dict[str, Any] = {
 }
 
 
-def _roles(data: dict[str, Any], query: str, **options: bool) -> list[tuple[str, str]]:
-    return [(m.role, m.path) for m in find_mentions(data, query, **options)]
+def _roles(data: dict[str, Any], query: str, *, exact: bool = False) -> list[tuple[str, str]]:
+    return [(m.role, m.path) for m in find_mentions(data, query, exact=exact)]
 
 
 def test_inputs_and_outputs_are_told_apart() -> None:

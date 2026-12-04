@@ -1,15 +1,19 @@
 """Find recipes that mention an item, fluid or tag, working on the raw JSON only.
 
-The input/output label comes from the name of the top-level field a value sits in
-(``ingredients`` is an input, ``results`` is an output). That is a heuristic which fits the
-common recipe layouts; integrations will replace it with exact rules for each recipe type.
+The input/output label comes from the integration that describes the recipe type, when there
+is one. Otherwise it is guessed from the name of the top-level field a value sits in
+(``ingredients`` is an input, ``results`` is an output), which fits the common layouts.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from rserver.integrations.model import RecipeTypeSpec
+    from rserver.integrations.registry import IntegrationRegistry
 
 Role = Literal["input", "output", "other"]
 
@@ -66,14 +70,21 @@ def recipe_type(data: dict[str, Any]) -> str | None:
     return None
 
 
-def find_mentions(data: dict[str, Any], query: str, *, exact: bool = False) -> list[Mention]:
+def find_mentions(
+    data: dict[str, Any],
+    query: str,
+    *,
+    exact: bool = False,
+    integrations: IntegrationRegistry | None = None,
+) -> list[Mention]:
     needle = query.lower()
     found: list[Mention] = []
     for recipe in unwrap(data):
+        spec = integrations.spec_for(recipe.get("type")) if integrations else None
         for key, value in recipe.items():
             if key in _SKIPPED_KEYS or "conditions" in key.lower():
                 continue
-            role = role_of(key)
+            role = _role_for(key, spec)
             for path, text in _strings(value, [key]):
                 if _matches(text, needle, exact):
                     found.append(Mention(role, ".".join(path), text))
@@ -88,16 +99,28 @@ def search_recipe(
     *,
     exact: bool = False,
     role: str = "any",
+    integrations: IntegrationRegistry | None = None,
 ) -> SearchHit | None:
     """Return a hit when the recipe mentions ``query`` in the wanted role."""
     if not isinstance(data, dict):
         return None
-    mentions = find_mentions(data, query, exact=exact)
+    mentions = find_mentions(data, query, exact=exact, integrations=integrations)
     if role != "any":
         mentions = [mention for mention in mentions if mention.role == role]
     if not mentions:
         return None
     return SearchHit(recipe_id, recipe_type(data), source, tuple(mentions))
+
+
+def _role_for(key: str, spec: RecipeTypeSpec | None) -> Role:
+    field_spec = spec.field(key) if spec is not None else None
+    if field_spec is None:
+        return role_of(key)  # undescribed field or type: fall back to the guess
+    if field_spec.role == "input":
+        return "input"
+    if field_spec.role == "output":
+        return "output"
+    return "other"
 
 
 def _matches(text: str, needle: str, exact: bool) -> bool:

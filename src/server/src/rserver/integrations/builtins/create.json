@@ -1,0 +1,129 @@
+{
+  "format": 1,
+  "id": "create",
+  "name": "Create",
+  "mod_ids": ["create"],
+  "minecraft": ["1.20.1"],
+  "recipe_types": {
+    "create:crushing": {
+      "label": "Crushing",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "min": 1, "max": 1, "required": true},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "chance": "probability", "min": 1, "required": true},
+        {"path": "processingTime", "kind": "integer", "label": "Processing time (ticks)", "min": 1}
+      ]
+    },
+    "create:cutting": {
+      "label": "Cutting",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "min": 1, "max": 1, "required": true},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "chance": "probability", "min": 1, "required": true},
+        {"path": "processingTime", "kind": "integer", "label": "Processing time (ticks)", "min": 1}
+      ]
+    },
+    "create:pressing": {
+      "label": "Pressing",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "min": 1, "max": 1, "required": true},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "chance": "probability", "min": 1, "required": true}
+      ]
+    },
+    "create:sandpaper_polishing": {
+      "label": "Sandpaper polishing",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "min": 1, "max": 1, "required": true},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "chance": "probability", "min": 1, "required": true}
+      ]
+    },
+    "create:mixing": {
+      "label": "Mixing",
+      "notes": "Fluids, heatRequirement and processingTime are not in the sample files. They come from Create's recipe format; run the check command on a real modpack to confirm.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredients", "accepts": ["item", "tag", "fluid", "fluidTag"], "min": 1, "required": true},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item", "fluid"], "chance": "probability", "min": 1, "required": true},
+        {"path": "heatRequirement", "kind": "enum", "label": "Heat", "values": ["none", "heated", "superheated"]},
+        {"path": "processingTime", "kind": "integer", "label": "Processing time (ticks)", "min": 1}
+      ]
+    },
+    "create:deploying": {
+      "label": "Deploying",
+      "notes": "keepHeldItem is not in the sample files; confirm it with the check command.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Target and held item", "accepts": ["item", "tag"], "min": 2, "max": 2, "required": true},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "chance": "probability", "min": 1, "required": true},
+        {"path": "keepHeldItem", "kind": "boolean", "label": "Keep the held item"}
+      ]
+    },
+    "create:mechanical_crafting": {
+      "label": "Mechanical crafting",
+      "fields": [
+        {"path": "key", "kind": "keyed_stacks", "label": "Symbols", "accepts": ["item", "tag"], "required": true},
+        {"path": "pattern", "kind": "pattern", "label": "Layout", "key_field": "key", "max": 9, "required": true},
+        {"path": "result", "kind": "stack", "role": "output", "label": "Result", "accepts": ["item"], "required": true},
+        {"path": "acceptMirrored", "kind": "boolean", "label": "Accept mirrored layout"}
+      ]
+    },
+    "create:sequenced_assembly": {
+      "label": "Sequenced assembly",
+      "notes": "In results, chance is a relative weight, not a probability (the samples use 120, 5, 12, 1). Check this against Create's documentation. Step types other than deploying are not in the samples.",
+      "fields": [
+        {"path": "ingredient", "kind": "stack", "role": "input", "label": "Starting item", "accepts": ["item", "tag"], "required": true},
+        {"path": "transitionalItem", "kind": "stack", "role": "intermediate", "label": "Transitional item", "accepts": ["item"], "required": true},
+        {"path": "loops", "kind": "integer", "label": "Loops", "min": 1},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results (weights)", "accepts": ["item"], "chance": "weight", "min": 1, "required": true},
+        {"path": "sequence", "kind": "steps", "label": "Steps", "step_types": ["create:deploying", "create:pressing", "create:cutting", "create:filling"], "min": 1, "required": true}
+      ]
+    },
+    "create:milling": {
+      "label": "Milling",
+      "notes": "Fields come from the general Create recipe format, not from sample files. Run the check command on a real pack to confirm them.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "min": 1, "max": 1, "required": true},
+        {"path": "processingTime", "kind": "integer", "label": "Processing time (ticks)", "min": 1},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "min": 1, "chance": "probability", "required": true}
+      ]
+    },
+    "create:splashing": {
+      "label": "Splashing (washing)",
+      "notes": "Fields come from the general Create recipe format, not from sample files. Run the check command on a real pack to confirm them.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "min": 1, "max": 1, "required": true},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "min": 1, "chance": "probability", "required": true}
+      ]
+    },
+    "create:haunting": {
+      "label": "Haunting",
+      "notes": "Fields come from the general Create recipe format, not from sample files. Run the check command on a real pack to confirm them.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "min": 1, "max": 1, "required": true},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "min": 1, "chance": "probability", "required": true}
+      ]
+    },
+    "create:compacting": {
+      "label": "Compacting",
+      "notes": "Fields come from the general Create recipe format, not from sample files. Run the check command on a real pack to confirm them.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredients", "accepts": ["item", "tag", "fluid", "fluidTag"], "min": 1, "required": true},
+        {"path": "heatRequirement", "kind": "enum", "label": "Heat", "values": ["none", "heated", "superheated"]},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item", "fluid"], "min": 1, "chance": "probability", "required": true}
+      ]
+    },
+    "create:item_application": {
+      "label": "Item application",
+      "notes": "Fields come from the general Create recipe format, not from sample files. Run the check command on a real pack to confirm them.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Target and applied item", "accepts": ["item", "tag"], "min": 2, "max": 2, "required": true},
+        {"path": "keepHeldItem", "kind": "boolean", "label": "Keep held item"},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "min": 1, "chance": "probability", "required": true}
+      ]
+    },
+    "create:filling": {
+      "label": "Filling (spout)",
+      "notes": "Fields come from the general Create recipe format, not from sample files. Run the check command on a real pack to confirm them.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Item and fluid", "accepts": ["item", "tag", "fluid", "fluidTag"], "min": 2, "max": 2, "required": true},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "min": 1, "chance": "probability", "required": true}
+      ]
+    }
+  }
+}

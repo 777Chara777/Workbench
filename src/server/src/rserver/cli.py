@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import sys
 import zipfile
@@ -10,6 +11,9 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from rserver.integrations.check import check_recipes
+from rserver.integrations.describe import render_recipe
+from rserver.integrations.loader import load_builtins
 from rserver.recipes.datapack_state import (
     PackRecipe,
     classify_pack_recipes,
@@ -20,6 +24,7 @@ from rserver.recipes.discovery import discover_recipes, read_recipe_json
 from rserver.recipes.editing import EditError, apply_edits, json_diff
 from rserver.recipes.lookup import find_jar_recipes, iter_jar_recipe_json, read_jar_recipe
 from rserver.recipes.search import SearchHit, search_recipe
+from rserver.sources.assets import DEFAULT_LANG, scan_assets
 from rserver.sources.datapack import DatapackInfo, scan_datapacks
 from rserver.sources.modpack import ModpackScanError, ModpackScanResult, scan_modpack
 from rserver.versions import PROFILES, VersionProfile
@@ -381,6 +386,7 @@ def _cmd_find(args: argparse.Namespace) -> int:
     if not root.is_dir():
         raise CliError(f"Not a directory: {root}")
     scan = _scan(root)
+    registry = load_builtins()
 
     def wanted(recipe_id: str) -> bool:
         return args.namespace is None or recipe_id.partition(":")[0] == args.namespace
@@ -389,7 +395,13 @@ def _cmd_find(args: argparse.Namespace) -> int:
     for mod, recipe, data in iter_jar_recipe_json(scan):
         if wanted(recipe.recipe_id):
             hit = search_recipe(
-                recipe.recipe_id, mod.jar_path, data, args.query, exact=args.exact, role=args.role
+                recipe.recipe_id,
+                mod.jar_path,
+                data,
+                args.query,
+                exact=args.exact,
+                role=args.role,
+                integrations=registry,
             )
             if hit is not None:
                 hits.append(hit)
@@ -408,6 +420,7 @@ def _cmd_find(args: argparse.Namespace) -> int:
                 args.query,
                 exact=args.exact,
                 role=args.role,
+                integrations=registry,
             )
             if hit is not None:
                 hits.append(hit)
@@ -426,6 +439,128 @@ def _cmd_find(args: argparse.Namespace) -> int:
     print(f"Recipes found: {len(hits)}{suffix}")
     if shown:
         print("Change one with: server edit <server> <recipe id> --set PATH=VALUE")
+    return 0
+
+
+def _recipe_sources(root: Path, scan: ModpackScanResult, args: argparse.Namespace):
+    """Every (recipe ID, source label, JSON) in the mods and in the datapacks."""
+    for mod, recipe, data in iter_jar_recipe_json(scan):
+        yield recipe.recipe_id, mod.jar_path, data
+    for pack in scan_datapacks(root, args.world or find_world_name(root)).datapacks:
+        for recipe in pack.recipes:
+            try:
+                data = read_pack_json(root, pack, recipe.archive_path)
+            except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+                continue
+            yield recipe.recipe_id, f"pack {pack.name}", data
+
+
+def _cmd_show(args: argparse.Namespace) -> int:
+    root = Path(args.server)
+    if not root.is_dir():
+        raise CliError(f"Not a directory: {root}")
+    scan = _scan(root)
+    registry = load_builtins()
+    sources: list[tuple[str, object]] = []
+    for mod, recipe_file in find_jar_recipes(scan, args.recipe_id):
+        try:
+            sources.append((mod.jar_path, read_jar_recipe(scan.modpack_path, mod, recipe_file)))
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+            print(f"Warning: could not read {recipe_file.archive_path}: {exc}", file=sys.stderr)
+    for pack in scan_datapacks(root, args.world or find_world_name(root)).datapacks:
+        for recipe_file in pack.recipes:
+            if recipe_file.recipe_id == args.recipe_id:
+                try:
+                    sources.append(
+                        (f"pack {pack.name}", read_pack_json(root, pack, recipe_file.archive_path))
+                    )
+                except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+                    print(f"Warning: could not read it from {pack.name}: {exc}", file=sys.stderr)
+    if not sources:
+        raise CliError(f"Recipe {args.recipe_id} was not found in the mods or datapacks")
+    for label, data in sources:
+        print(f"== {args.recipe_id}  [{label}]")
+        if isinstance(data, dict):
+            print("\n".join(render_recipe(data, registry)))
+        else:
+            print("The file is not a JSON object.")
+        print()
+    return 0
+
+
+def _cmd_check(args: argparse.Namespace) -> int:
+    root = Path(args.server)
+    if not root.is_dir():
+        raise CliError(f"Not a directory: {root}")
+    scan = _scan(root)
+    registry = load_builtins()
+    version = args.mc_version or detect_minecraft_version(root)
+    for integration in registry.integrations:
+        if integration.minecraft and version not in integration.minecraft:
+            checked = ", ".join(integration.minecraft)
+            print(
+                f"Warning: {integration.name} was checked against Minecraft {checked}, "
+                f"this server runs {version or 'an unknown version'}",
+                file=sys.stderr,
+            )
+
+    catalog = None if args.no_assets else scan_assets(scan)
+    if catalog and args.skip_namespace:
+        # For namespaces whose items have no assets (custom mods, KubeJS) the check is blind.
+        skipped = frozenset(args.skip_namespace)
+        catalog = dataclasses.replace(catalog, namespaces=catalog.namespaces - skipped)
+    for warning in catalog.warnings if catalog else ():
+        print(f"Warning: {warning.path}: {warning.message}", file=sys.stderr)
+    if catalog:
+        print(
+            f"Item IDs are checked against the assets of {len(catalog.namespaces)} namespaces "
+            f"({len(catalog.items)} items)."
+        )
+    report = check_recipes(_recipe_sources(root, scan, args), registry, args.recipe_type, catalog)
+    for type_id, stats in sorted(report.described.items()):
+        print(f"{type_id}: {stats.total} recipes, {stats.clean} without problems")
+        ranked = sorted(stats.groups.items(), key=lambda item: -item[1].count)
+        for (kind, path, message), group in ranked:
+            examples = ", ".join(
+                f"{recipe_id}" + (f" ({detail})" if detail else "")
+                for recipe_id, detail in group.examples
+            )
+            print(f"    {kind:10} {path}: {message}  x{group.count}  e.g. {examples}")
+    if not report.described:
+        print("No recipes of the described types were found.")
+    if report.undescribed and not args.recipe_type:
+        print("\nNot described by any integration (most common):")
+        for type_id, count in report.undescribed.most_common(args.top):
+            print(f"  {count:5}  {type_id}")
+    if report.disabled:
+        print(f"\nDisabled recipes (empty or fabric:false), not checked: {report.disabled}")
+    if report.unreadable:
+        print(f"\n{report.unreadable} files are not JSON objects")
+    return 0
+
+
+def _cmd_items(args: argparse.Namespace) -> int:
+    root = Path(args.server)
+    if not root.is_dir():
+        raise CliError(f"Not a directory: {root}")
+    catalog = scan_assets(_scan(root), args.lang)
+    for warning in catalog.warnings:
+        print(f"Warning: {warning.path}: {warning.message}", file=sys.stderr)
+
+    if not args.query and not args.namespace:
+        counts = Counter(item_id.partition(":")[0] for item_id in catalog.items)
+        print(f"Items: {len(catalog.items)} in {len(counts)} namespaces")
+        for namespace, count in counts.most_common(args.top):
+            print(f"  {count:5}  {namespace}")
+        return 0
+
+    found = catalog.search(args.query or "", namespace=args.namespace)
+    shown = found if args.limit <= 0 else found[: args.limit]
+    for entry in shown:
+        evidence = "+".join(source.removeprefix("lang_") for source in entry.sources)
+        print(f"{entry.item_id}  {entry.name or '-'}  [{evidence}]  {entry.jar_path}")
+    suffix = f" (showing {len(shown)})" if len(shown) < len(found) else ""
+    print(f"Items found: {len(found)}{suffix}")
     return 0
 
 
@@ -490,6 +625,34 @@ def _build_parser() -> argparse.ArgumentParser:
     find.add_argument("--limit", type=int, default=30, help="Show at most N recipes (0 = all)")
     find.add_argument("--world", help="World folder (default: server.properties)")
 
+    items = subparsers.add_parser("items", help="Look up item IDs and names from the mod assets")
+    items.add_argument("server", help="Path to the server directory")
+    items.add_argument("query", nargs="?", help="Part of an ID or of a display name")
+    items.add_argument("--lang", default=DEFAULT_LANG, help="Language of the names, e.g. ru_ru")
+    items.add_argument("--namespace", help="Only items of this namespace, e.g. create")
+    items.add_argument("--limit", type=int, default=20, help="Show at most N items (0 = all)")
+    items.add_argument("--top", type=int, default=15, help="Namespaces to list without a query")
+
+    show = subparsers.add_parser("show", help="Show a recipe as its integration understands it")
+    show.add_argument("server", help="Path to the server directory")
+    show.add_argument("recipe_id", help="e.g. create:crushing/amethyst_block")
+    show.add_argument("--world", help="World folder (default: server.properties)")
+
+    check = subparsers.add_parser("check", help="Check recipes against the integrations")
+    check.add_argument("server", help="Path to the server directory")
+    check.add_argument("--type", dest="recipe_type", help="Only this recipe type")
+    check.add_argument("--top", type=int, default=15, help="How many undescribed types to list")
+    check.add_argument("--world", help="World folder (default: server.properties)")
+    check.add_argument("--mc-version", help="Overrides version detection")
+    check.add_argument("--no-assets", action="store_true", help="Do not check item IDs")
+    check.add_argument(
+        "--skip-namespace",
+        action="append",
+        default=[],
+        metavar="NAMESPACE",
+        help="Do not report unknown item IDs of this namespace (repeatable)",
+    )
+
     listing = subparsers.add_parser("list", help="Show what a datapack disables or replaces")
     _add_pack_options(listing, default_pack=None, with_version=False)
 
@@ -529,6 +692,9 @@ _COMMANDS = {
     "samples": _cmd_samples,
     "datapacks": _cmd_datapacks,
     "find": _cmd_find,
+    "items": _cmd_items,
+    "show": _cmd_show,
+    "check": _cmd_check,
     "list": _cmd_list,
     "disable": _cmd_disable,
     "edit": _cmd_edit,

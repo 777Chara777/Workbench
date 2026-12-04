@@ -1,0 +1,89 @@
+{
+  "format": 1,
+  "id": "vanilla",
+  "name": "Minecraft",
+  "mod_ids": ["minecraft"],
+  "minecraft": ["1.20.1"],
+  "recipe_types": {
+    "minecraft:crafting_shaped": {
+      "label": "Shaped crafting",
+      "notes": "Written from the Minecraft 1.20.1 recipe format. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]},
+        {"path": "group", "kind": "string", "label": "Recipe book group"},
+        {"path": "key", "kind": "keyed_stacks", "label": "Key", "accepts": ["item", "tag"], "required": true},
+        {"path": "pattern", "kind": "pattern", "label": "Pattern", "key_field": "key", "max": 3, "required": true},
+        {"path": "result", "kind": "stack", "role": "output", "label": "Result", "accepts": ["item"], "required": true},
+        {"path": "show_notification", "kind": "boolean", "label": "Show toast"}
+      ]
+    },
+    "minecraft:crafting_shapeless": {
+      "label": "Shapeless crafting",
+      "notes": "Written from the Minecraft 1.20.1 recipe format. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]},
+        {"path": "group", "kind": "string", "label": "Recipe book group"},
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredients", "accepts": ["item", "tag"], "min": 1, "max": 9, "required": true},
+        {"path": "result", "kind": "stack", "role": "output", "label": "Result", "accepts": ["item"], "required": true}
+      ]
+    },
+    "minecraft:stonecutting": {
+      "label": "Stonecutting",
+      "notes": "Written from the Minecraft 1.20.1 recipe format. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "group", "kind": "string", "label": "Recipe book group"},
+        {"path": "ingredient", "kind": "stack", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "required": true},
+        {"path": "result", "kind": "item_id", "role": "output", "label": "Result", "required": true},
+        {"path": "count", "kind": "integer", "label": "Result count", "min": 1}
+      ]
+    },
+    "minecraft:smelting": {
+      "label": "Smelting",
+      "notes": "Written from the Minecraft 1.20.1 recipe format. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["food", "blocks", "misc"]},
+        {"path": "group", "kind": "string", "label": "Recipe book group"},
+        {"path": "ingredient", "kind": "stack", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "required": true},
+        {"path": "result", "kind": "item_id", "role": "output", "label": "Result", "required": true},
+        {"path": "experience", "kind": "number", "label": "Experience", "min": 0},
+        {"path": "cookingtime", "kind": "integer", "label": "Cooking time (ticks)", "min": 1}
+      ]
+    },
+    "minecraft:blasting": {
+      "label": "Blasting",
+      "notes": "Written from the Minecraft 1.20.1 recipe format. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["food", "blocks", "misc"]},
+        {"path": "group", "kind": "string", "label": "Recipe book group"},
+        {"path": "ingredient", "kind": "stack", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "required": true},
+        {"path": "result", "kind": "item_id", "role": "output", "label": "Result", "required": true},
+        {"path": "experience", "kind": "number", "label": "Experience", "min": 0},
+        {"path": "cookingtime", "kind": "integer", "label": "Cooking time (ticks)", "min": 1}
+      ]
+    },
+    "minecraft:smoking": {
+      "label": "Smoking",
+      "notes": "Written from the Minecraft 1.20.1 recipe format. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["food", "blocks", "misc"]},
+        {"path": "group", "kind": "string", "label": "Recipe book group"},
+        {"path": "ingredient", "kind": "stack", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "required": true},
+        {"path": "result", "kind": "item_id", "role": "output", "label": "Result", "required": true},
+        {"path": "experience", "kind": "number", "label": "Experience", "min": 0},
+        {"path": "cookingtime", "kind": "integer", "label": "Cooking time (ticks)", "min": 1}
+      ]
+    },
+    "minecraft:campfire_cooking": {
+      "label": "Campfire cooking",
+      "notes": "Written from the Minecraft 1.20.1 recipe format. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["food", "blocks", "misc"]},
+        {"path": "group", "kind": "string", "label": "Recipe book group"},
+        {"path": "ingredient", "kind": "stack", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "required": true},
+        {"path": "result", "kind": "item_id", "role": "output", "label": "Result", "required": true},
+        {"path": "experience", "kind": "number", "label": "Experience", "min": 0},
+        {"path": "cookingtime", "kind": "integer", "label": "Cooking time (ticks)", "min": 1}
+      ]
+    }
+  }
+}
