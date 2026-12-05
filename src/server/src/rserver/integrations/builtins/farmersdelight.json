@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "id": "farmersdelight",
+  "name": "Farmer's Delight",
+  "mod_ids": ["farmersdelight"],
+  "minecraft": ["1.20.1"],
+  "recipe_types": {
+    "farmersdelight:cutting": {
+      "label": "Cutting board",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "min": 1, "max": 1, "required": true},
+        {"path": "tool", "kind": "stack", "role": "input", "label": "Tool", "accepts": ["item", "tag"], "required": true},
+        {"path": "result", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "min": 1, "chance": "probability", "required": true},
+        {"path": "sound", "kind": "string", "label": "Sound"}
+      ]
+    },
+    "farmersdelight:cooking": {
+      "label": "Cooking pot",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredients", "accepts": ["item", "tag"], "min": 1, "max": 6, "required": true},
+        {"path": "container", "kind": "stack", "role": "input", "label": "Container", "accepts": ["item", "tag"]},
+        {"path": "result", "kind": "stack", "role": "output", "label": "Result", "accepts": ["item"], "required": true},
+        {"path": "experience", "kind": "number", "label": "Experience", "min": 0},
+        {"path": "cookingtime", "kind": "integer", "label": "Cooking time (ticks)", "min": 1},
+        {"path": "recipe_book_tab", "kind": "enum", "label": "Recipe book tab", "values": ["meals", "drinks", "misc"]}
+      ]
+    }
+  }
+}

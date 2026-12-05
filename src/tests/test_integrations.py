@@ -58,10 +58,11 @@ def test_real_recipe_fits_its_description(path: Path) -> None:
 
 
 def test_builtin_integrations_load() -> None:
-    create, vanilla = REGISTRY.integrations
-    assert (create.id, vanilla.id) == ("create", "vanilla")
-    assert "create:crushing" in create.recipe_types
-    assert "minecraft:crafting_shaped" in vanilla.recipe_types
+    by_id = {integration.id: integration for integration in REGISTRY.integrations}
+    assert {"create", "vanilla", "farmersdelight", "createaddition"} <= set(by_id)
+    assert "create:crushing" in by_id["create"].recipe_types
+    assert "minecraft:crafting_shaped" in by_id["vanilla"].recipe_types
+    assert "farmersdelight:cutting" in by_id["farmersdelight"].recipe_types
     assert REGISTRY.spec_for("create:nope") is None
     assert REGISTRY.spec_for(None) is None
 

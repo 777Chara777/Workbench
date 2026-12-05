@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "id": "createdieselgenerators",
+  "name": "Create: Diesel Generators",
+  "mod_ids": ["createdieselgenerators"],
+  "minecraft": ["1.20.1"],
+  "recipe_types": {
+    "createdieselgenerators:distillation": {
+      "label": "Distillation",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Fluids", "accepts": ["fluid", "fluidTag"], "min": 1, "required": true},
+        {"path": "heatRequirement", "kind": "enum", "label": "Heat", "values": ["none", "heated", "superheated"]},
+        {"path": "processingTime", "kind": "integer", "label": "Processing time (ticks)", "min": 1},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["fluid", "item"], "min": 1, "chance": "probability", "required": true}
+      ]
+    },
+    "createdieselgenerators:basin_fermenting": {
+      "label": "Basin fermenting",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredients", "accepts": ["item", "tag", "fluid", "fluidTag"], "min": 1, "required": true},
+        {"path": "processingTime", "kind": "integer", "label": "Processing time (ticks)", "min": 1},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item", "fluid"], "min": 1, "chance": "probability", "required": true}
+      ]
+    }
+  }
+}

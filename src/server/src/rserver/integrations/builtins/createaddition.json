@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "id": "createaddition",
+  "name": "Create Crafts & Additions",
+  "mod_ids": ["createaddition"],
+  "minecraft": ["1.20.1"],
+  "recipe_types": {
+    "createaddition:charging": {
+      "label": "Charging",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "input", "kind": "stack", "role": "input", "label": "Input", "accepts": ["item", "tag"], "required": true},
+        {"path": "result", "kind": "stack", "role": "output", "label": "Result", "accepts": ["item"], "required": true},
+        {"path": "energy", "kind": "integer", "label": "Energy", "min": 1, "required": true},
+        {"path": "maxChargeRate", "kind": "integer", "label": "Max charge rate", "min": 1}
+      ]
+    },
+    "createaddition:rolling": {
+      "label": "Rolling",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "input", "kind": "stack", "role": "input", "label": "Input", "accepts": ["item", "tag"], "required": true},
+        {"path": "result", "kind": "stack", "role": "output", "label": "Result", "accepts": ["item"], "required": true}
+      ]
+    },
+    "createaddition:liquid_burning": {
+      "label": "Liquid burning",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "input", "kind": "stack", "role": "input", "label": "Fluid", "accepts": ["fluid", "fluidTag"], "required": true},
+        {"path": "burnTime", "kind": "integer", "label": "Burn time (ticks)", "min": 1, "required": true},
+        {"path": "superheated", "kind": "boolean", "label": "Superheated"}
+      ]
+    }
+  }
+}

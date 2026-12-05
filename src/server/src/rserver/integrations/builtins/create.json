@@ -124,6 +124,14 @@
         {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Item and fluid", "accepts": ["item", "tag", "fluid", "fluidTag"], "min": 2, "max": 2, "required": true},
         {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "min": 1, "chance": "probability", "required": true}
       ]
+    },
+    "create:emptying": {
+      "label": "Emptying (spout)",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredient", "accepts": ["item", "tag"], "min": 1, "max": 1, "required": true},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item", "fluid"], "min": 1, "chance": "probability", "required": true}
+      ]
     }
   }
 }

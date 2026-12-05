@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "id": "computercraft",
+  "name": "ComputerCraft",
+  "mod_ids": ["computercraft"],
+  "minecraft": ["1.20.1"],
+  "recipe_types": {
+    "computercraft:impostor_shaped": {
+      "label": "Shaped crafting (upgrade)",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]},
+        {"path": "group", "kind": "string", "label": "Recipe book group"},
+        {"path": "key", "kind": "keyed_stacks", "label": "Key", "accepts": ["item", "tag"], "required": true},
+        {"path": "pattern", "kind": "pattern", "label": "Pattern", "key_field": "key", "max": 3, "required": true},
+        {"path": "result", "kind": "stack", "role": "output", "label": "Result", "accepts": ["item"], "required": true},
+        {"path": "show_notification", "kind": "boolean", "label": "Show toast"}
+      ]
+    },
+    "computercraft:impostor_shapeless": {
+      "label": "Shapeless crafting (upgrade)",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]},
+        {"path": "group", "kind": "string", "label": "Recipe book group"},
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredients", "accepts": ["item", "tag"], "min": 1, "max": 9, "required": true},
+        {"path": "result", "kind": "stack", "role": "output", "label": "Result", "accepts": ["item"], "required": true}
+      ]
+    }
+  }
+}

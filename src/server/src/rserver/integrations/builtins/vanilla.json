@@ -84,6 +84,25 @@
         {"path": "experience", "kind": "number", "label": "Experience", "min": 0},
         {"path": "cookingtime", "kind": "integer", "label": "Cooking time (ticks)", "min": 1}
       ]
+    },
+    "minecraft:smithing_transform": {
+      "label": "Smithing (transform)",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "template", "kind": "stack", "role": "input", "label": "Template", "accepts": ["item", "tag"], "required": true},
+        {"path": "base", "kind": "stack", "role": "input", "label": "Base", "accepts": ["item", "tag"], "required": true},
+        {"path": "addition", "kind": "stack", "role": "input", "label": "Addition", "accepts": ["item", "tag"], "required": true},
+        {"path": "result", "kind": "stack", "role": "output", "label": "Result", "accepts": ["item"], "required": true}
+      ]
+    },
+    "minecraft:smithing_trim": {
+      "label": "Smithing (armor trim)",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "template", "kind": "stack", "role": "input", "label": "Template", "accepts": ["item", "tag"], "required": true},
+        {"path": "base", "kind": "stack", "role": "input", "label": "Base", "accepts": ["item", "tag"], "required": true},
+        {"path": "addition", "kind": "stack", "role": "input", "label": "Addition", "accepts": ["item", "tag"], "required": true}
+      ]
     }
   }
 }

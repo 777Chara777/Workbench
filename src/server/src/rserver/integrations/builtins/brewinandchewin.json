@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "brewinandchewin",
+  "name": "Brewin' and Chewin'",
+  "mod_ids": ["brewinandchewin"],
+  "minecraft": ["1.20.1"],
+  "recipe_types": {
+    "brewinandchewin:fermenting": {
+      "label": "Keg fermenting",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "container", "kind": "stack", "role": "input", "label": "Container", "accepts": ["item", "tag"]},
+        {"path": "experience", "kind": "number", "label": "Experience", "min": 0},
+        {"path": "fermentingtime", "kind": "integer", "label": "Fermenting time (ticks)", "min": 1},
+        {"path": "fluiditem", "kind": "stack", "role": "input", "label": "Fluid item", "accepts": ["item", "tag"], "required": true},
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredients", "accepts": ["item", "tag"], "min": 1, "required": true},
+        {"path": "recipe_book_tab", "kind": "string", "label": "Recipe book tab"},
+        {"path": "result", "kind": "stack", "role": "output", "label": "Result", "accepts": ["item"], "required": true},
+        {"path": "temperature", "kind": "integer", "label": "Temperature"}
+      ]
+    }
+  }
+}

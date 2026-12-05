@@ -10,10 +10,13 @@ import zipfile
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from rserver.integrations.check import check_recipes
+from rserver.integrations.check import Issue, check_recipe, check_recipes
 from rserver.integrations.describe import render_recipe
 from rserver.integrations.loader import load_builtins
+from rserver.integrations.model import RecipeTypeSpec
+from rserver.integrations.registry import IntegrationRegistry
 from rserver.recipes.datapack_state import (
     PackRecipe,
     classify_pack_recipes,
@@ -21,7 +24,7 @@ from rserver.recipes.datapack_state import (
     read_pack_json,
 )
 from rserver.recipes.discovery import discover_recipes, read_recipe_json
-from rserver.recipes.editing import EditError, apply_edits, json_diff
+from rserver.recipes.editing import EditError, apply_edits, json_diff, parse_path
 from rserver.recipes.lookup import find_jar_recipes, iter_jar_recipe_json, read_jar_recipe
 from rserver.recipes.search import SearchHit, search_recipe
 from rserver.sources.assets import DEFAULT_LANG, scan_assets
@@ -326,11 +329,17 @@ def _cmd_edit(args: argparse.Namespace) -> int:
         patched, created = apply_edits(original, edits)
     except EditError as exc:
         raise CliError(str(exc)) from exc
-    if created and not args.add:
-        raise CliError(
-            f"{', '.join(created)} does not exist in the recipe. "
-            "Check the spelling, or add --add to create the field."
-        )
+    registry = load_builtins()
+    spec = registry.spec_for(original.get("type"))
+    if spec is None:
+        # Nothing describes this recipe type, so new fields cannot be checked: ask for --add.
+        if created and not args.add:
+            raise CliError(
+                f"{', '.join(created)} does not exist in the recipe. "
+                "Check the spelling, or add --add to create the field."
+            )
+    elif not args.no_check:
+        _check_edit(args, scan, registry, spec, original, patched, edits)
 
     diff = json_diff(original, patched, source, f"{args.pack} (new)")
     if not diff:
@@ -361,6 +370,49 @@ def _cmd_edit(args: argparse.Namespace) -> int:
         print(f"  wrote {file}")
     _reload_or_hint(args, ctx.root)
     return 0
+
+
+def _describe_issue(issue: Issue) -> str:
+    return f"{issue.path}: {issue.message}" + (f" ({issue.detail})" if issue.detail else "")
+
+
+def _check_edit(
+    args: argparse.Namespace,
+    scan: ModpackScanResult,
+    registry: IntegrationRegistry,
+    spec: RecipeTypeSpec,
+    original: dict[str, Any],
+    patched: dict[str, Any],
+    edits: list[tuple[str, str]],
+) -> None:
+    """Refuse a change that makes the recipe break its description.
+
+    Only problems the change introduces count: a recipe that was already odd can still be
+    edited. An item ID that no mod assets define is a warning, because that check is a guess.
+    """
+    touches_items = any(parse_path(path)[-1] in ("item", "result") for path, _ in edits)
+    catalog = scan_assets(scan) if touches_items else None
+    known = {(i.kind, i.path, i.message) for i in check_recipe(spec, original, registry, catalog)}
+    introduced = [
+        issue
+        for issue in check_recipe(spec, patched, registry, catalog)
+        if (issue.kind, issue.path, issue.message) not in known
+    ]
+    for issue in introduced:
+        if issue.kind == "unknown_id":
+            print(f"Warning: {_describe_issue(issue)}", file=sys.stderr)
+    blocking = [
+        issue
+        for issue in introduced
+        if issue.kind == "invalid" or (issue.kind == "undeclared" and not args.add)
+    ]
+    if blocking:
+        lines = "\n".join(f"  {_describe_issue(issue)}" for issue in blocking)
+        raise CliError(
+            f"This change breaks the description of {spec.type_id}:\n{lines}\n"
+            "Use --add for fields the integration does not describe, "
+            "or --no-check to skip this check."
+        )
 
 
 def _reload_or_hint(args: argparse.Namespace, root: Path) -> None:
@@ -675,7 +727,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="e.g. processingTime=200 or results.0.count=4 (repeat for several fields)",
     )
     edit.add_argument("--dry-run", action="store_true", help="Show the change, write nothing")
-    edit.add_argument("--add", action="store_true", help="Allow creating fields that do not exist")
+    edit.add_argument(
+        "--add", action="store_true", help="Allow fields the integration does not describe"
+    )
+    edit.add_argument(
+        "--no-check", action="store_true", help="Do not check the change against the integration"
+    )
     edit.add_argument("--loader", help="Overrides loader detection")
     _add_reload_options(edit)
 

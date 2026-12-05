@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "id": "create_dd",
+  "name": "Create: Dreams & Desires",
+  "mod_ids": ["create_dd"],
+  "minecraft": ["1.20.1"],
+  "recipe_types": {
+    "create_dd:superheating": {
+      "label": "Superheating",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredients", "accepts": ["item", "tag"], "min": 1, "required": true},
+        {"path": "processingTime", "kind": "integer", "label": "Processing time (ticks)", "min": 1},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "min": 1, "chance": "probability", "required": true}
+      ]
+    },
+    "create_dd:freezing": {
+      "label": "Freezing",
+      "notes": "Written from two sample recipes per type, not from the mod's documentation. Run the check command on a real pack to confirm it.",
+      "fields": [
+        {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredients", "accepts": ["item", "tag"], "min": 1, "required": true},
+        {"path": "processingTime", "kind": "integer", "label": "Processing time (ticks)", "min": 1},
+        {"path": "results", "kind": "stacks", "role": "output", "label": "Results", "accepts": ["item"], "min": 1, "chance": "probability", "required": true}
+      ]
+    }
+  }
+}
