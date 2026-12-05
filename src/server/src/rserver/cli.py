@@ -12,8 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from rserver.integrations.check import Issue, check_recipe, check_recipes
+from rserver.integrations.check import CheckReport, Issue, check_recipe, check_recipes
 from rserver.integrations.describe import render_recipe
+from rserver.integrations.fixes import plan_fixes
 from rserver.integrations.loader import load_builtins
 from rserver.integrations.model import RecipeTypeSpec
 from rserver.integrations.registry import IntegrationRegistry
@@ -27,9 +28,10 @@ from rserver.recipes.discovery import discover_recipes, read_recipe_json
 from rserver.recipes.editing import EditError, apply_edits, json_diff, parse_path
 from rserver.recipes.lookup import find_jar_recipes, iter_jar_recipe_json, read_jar_recipe
 from rserver.recipes.search import SearchHit, search_recipe
-from rserver.sources.assets import DEFAULT_LANG, scan_assets
+from rserver.sources.assets import DEFAULT_LANG, ItemCatalog, scan_assets
 from rserver.sources.datapack import DatapackInfo, scan_datapacks
 from rserver.sources.modpack import ModpackScanError, ModpackScanResult, scan_modpack
+from rserver.sources.suggest import suggest_items
 from rserver.versions import PROFILES, VersionProfile
 from rserver.workspace.detect import detect_loader, detect_minecraft_version, find_world_name
 from rserver.workspace.export import disable_style_for, export_overlay
@@ -372,6 +374,139 @@ def _cmd_edit(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_unknown_ids(report: CheckReport, catalog: ItemCatalog, top: int) -> None:
+    """List each item ID no mod assets define, with the items it may have been meant to be."""
+    rows = sorted(report.unknown_ids.items(), key=lambda row: (-len(row[1]), row[0]))
+    print("\nItem IDs that no mod assets define (typos?):")
+    for item_id, recipes in rows[:top]:
+        shown = ", ".join(recipes[:3]) + (
+            f" and {len(recipes) - 3} more" if len(recipes) > 3 else ""
+        )
+        noun = "recipe" if len(recipes) == 1 else "recipes"
+        print(f"  {item_id}  ({len(recipes)} {noun}: {shown})")
+        hints = suggest_items(catalog, item_id)
+        if hints:
+            print(f"      did you mean {', '.join(hint.describe() for hint in hints)}?")
+        else:
+            print("      no similar item found")
+    if len(rows) > top:
+        print(f"  ... and {len(rows) - top} more (see --top)")
+
+
+def _fix_item_ids(
+    args: argparse.Namespace,
+    root: Path,
+    scan: ModpackScanResult,
+    report: CheckReport,
+    catalog: ItemCatalog,
+) -> None:
+    """Replace unknown item IDs by the item they were meant to be.
+
+    A recipe that lives in a datapack is fixed where it is. A recipe from a mod is overridden in
+    the datapack named by --pack, because the mod itself is never changed.
+    """
+    plan = plan_fixes(report, catalog, unsafe=args.unsafe_fixes)
+    print("\nAutomatic fixes:")
+    if not plan.fixes and not plan.not_fixed:
+        print("  nothing to fix")
+        return
+    for fix in plan.fixes:
+        label = "" if fix.safe else ", unsafe"
+        print(f"  {fix.item_id} -> {fix.replacement}  ({fix.reason}{label})")
+    for skipped in plan.not_fixed:
+        print(f"  not fixed: {skipped.item_id}: {skipped.reason}")
+    if not plan.fixes:
+        return
+
+    world = args.world or find_world_name(root)
+    packs = {pack.name: pack for pack in scan_datapacks(root, world).datapacks}
+    defined_in: dict[str, list[str]] = {}
+    for pack in packs.values():
+        for recipe in pack.recipes:
+            defined_in.setdefault(recipe.recipe_id, []).append(pack.name)
+
+    places: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+    for fix in plan.fixes:
+        for use in fix.uses:
+            places.setdefault((use.recipe_id, use.source), []).append(
+                (use.path, fix.item_id, fix.replacement)
+            )
+
+    targets: dict[str, tuple[Path, Overlay]] = {}
+    changed: set[str] = set()
+    print()
+    for (recipe_id, source), changes in sorted(places.items()):
+        key = ResourceKey("recipe", recipe_id)
+        if source.startswith("pack "):
+            target_name = source.removeprefix("pack ")
+        else:
+            elsewhere = defined_in.get(recipe_id)
+            if elsewhere:
+                print(f"  skipped {recipe_id}: a datapack ({', '.join(elsewhere)}) overrides it")
+                continue
+            target_name = args.pack
+        if target_name not in targets:
+            pack = packs.get(target_name)
+            if pack is not None and pack.kind != "directory":
+                print(f"  skipped {recipe_id}: {target_name} is a zip file")
+                continue
+            overlay = load_overlay(root, pack)[0] if pack else Overlay()
+            targets[target_name] = (root / world / "datapacks" / target_name, overlay)
+        overlay = targets[target_name][1]
+
+        original = _recipe_json_for_fix(scan, source, key, overlay)
+        if original is None:
+            print(f"  skipped {recipe_id}: could not read it from {source}")
+            continue
+        try:
+            patched, _ = apply_edits(original, [(path, new) for path, _, new in changes])
+        except EditError as exc:
+            print(f"  skipped {recipe_id}: {exc}")
+            continue
+        print(f"  {recipe_id}  [{source} -> {target_name}]")
+        for path, old, new in changes:
+            print(f"      {path}: {old} -> {new}")
+        if args.dry_run:
+            print(
+                "\n".join(
+                    f"      {line}" for line in json_diff(original, patched, source, target_name)
+                )
+            )
+        else:
+            overlay.set(key, Override(patched))
+            changed.add(target_name)
+
+    if args.dry_run:
+        print("Dry run: nothing was written.")
+        return
+    if not changed:
+        return
+    profile = _profile_for(args, root)
+    style = disable_style_for(detect_loader(scan))
+    for name in sorted(changed):
+        pack_dir, overlay = targets[name]
+        for file in export_overlay(overlay, pack_dir, profile, style).written:
+            print(f"  wrote {file}")
+    _reload_or_hint(args, root)
+
+
+def _recipe_json_for_fix(
+    scan: ModpackScanResult, source: str, key: ResourceKey, overlay: Overlay
+) -> dict[str, Any] | None:
+    """The recipe as it is now: from its datapack, or from the JAR named in ``source``."""
+    if source.startswith("pack "):
+        current = overlay.entries.get(key)
+        return current.data if isinstance(current, Override) else None
+    for mod, recipe_file in find_jar_recipes(scan, key.id):
+        if mod.jar_path == source:
+            try:
+                data = read_jar_recipe(scan.modpack_path, mod, recipe_file)
+            except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+                return None
+            return data if isinstance(data, dict) else None
+    return None
+
+
 def _describe_issue(issue: Issue) -> str:
     return f"{issue.path}: {issue.message}" + (f" ({issue.detail})" if issue.detail else "")
 
@@ -401,6 +536,13 @@ def _check_edit(
     for issue in introduced:
         if issue.kind == "unknown_id":
             print(f"Warning: {_describe_issue(issue)}", file=sys.stderr)
+            if catalog is not None:
+                hints = suggest_items(catalog, issue.detail)
+                if hints:
+                    print(
+                        f"  Did you mean {', '.join(hint.describe() for hint in hints)}?",
+                        file=sys.stderr,
+                    )
     blocking = [
         issue
         for issue in introduced
@@ -544,6 +686,10 @@ def _cmd_check(args: argparse.Namespace) -> int:
     root = Path(args.server)
     if not root.is_dir():
         raise CliError(f"Not a directory: {root}")
+    if args.fix and args.no_assets:
+        raise CliError("--fix needs the item catalog, so it cannot be combined with --no-assets")
+    if (args.unsafe_fixes or args.dry_run) and not args.fix:
+        raise CliError("--unsafe-fixes and --dry-run only make sense together with --fix")
     scan = _scan(root)
     registry = load_builtins()
     version = args.mc_version or detect_minecraft_version(root)
@@ -584,6 +730,10 @@ def _cmd_check(args: argparse.Namespace) -> int:
         print("\nNot described by any integration (most common):")
         for type_id, count in report.undescribed.most_common(args.top):
             print(f"  {count:5}  {type_id}")
+    if catalog is not None and report.unknown_ids:
+        _print_unknown_ids(report, catalog, args.top)
+    if args.fix and catalog is not None:
+        _fix_item_ids(args, root, scan, report, catalog)
     if report.disabled:
         print(f"\nDisabled recipes (empty or fabric:false), not checked: {report.disabled}")
     if report.unreadable:
@@ -693,10 +843,30 @@ def _build_parser() -> argparse.ArgumentParser:
     check = subparsers.add_parser("check", help="Check recipes against the integrations")
     check.add_argument("server", help="Path to the server directory")
     check.add_argument("--type", dest="recipe_type", help="Only this recipe type")
-    check.add_argument("--top", type=int, default=15, help="How many undescribed types to list")
+    check.add_argument(
+        "--top",
+        type=int,
+        default=15,
+        help="How many rows to list in each list (undescribed types, unknown IDs)",
+    )
     check.add_argument("--world", help="World folder (default: server.properties)")
     check.add_argument("--mc-version", help="Overrides version detection")
     check.add_argument("--no-assets", action="store_true", help="Do not check item IDs")
+    check.add_argument(
+        "--fix", action="store_true", help="Replace unknown item IDs by the right one"
+    )
+    check.add_argument(
+        "--unsafe-fixes",
+        action="store_true",
+        help="With --fix: also use guesses, not only sure fixes",
+    )
+    check.add_argument("--dry-run", action="store_true", help="With --fix: show the changes only")
+    check.add_argument(
+        "--pack",
+        default="workbench",
+        help="With --fix: datapack that receives fixes of mod recipes",
+    )
+    _add_reload_options(check)
     check.add_argument(
         "--skip-namespace",
         action="append",

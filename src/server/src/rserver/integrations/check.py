@@ -178,6 +178,9 @@ def _check_stack(
         elif key == "nbt":
             if not isinstance(value, dict | str):
                 issues.append(Issue("invalid", sub_path, "must be an object or a string"))
+        elif key == "type":
+            if not isinstance(value, str):
+                issues.append(Issue("invalid", sub_path, "must be a string"))
         else:
             issues.append(
                 Issue("undeclared", sub_path, "field is not described by the integration")
@@ -277,6 +280,17 @@ def _check_steps(
             )
 
 
+@dataclass(frozen=True, slots=True)
+class ItemUse:
+    """One place where a recipe names an item that no mod assets define."""
+
+    recipe_id: str
+    source: str
+    path: str
+    item_id: str
+    wrapped: bool
+
+
 @dataclass
 class ProblemGroup:
     count: int = 0
@@ -296,6 +310,8 @@ class CheckReport:
     undescribed: Counter[str] = field(default_factory=Counter)
     unreadable: int = 0
     disabled: int = 0
+    unknown_ids: dict[str, list[str]] = field(default_factory=dict)
+    uses: list[ItemUse] = field(default_factory=list)
 
 
 def check_recipes(
@@ -306,7 +322,7 @@ def check_recipes(
 ) -> CheckReport:
     """``items`` are (recipe ID, source, JSON). Problems are grouped by where they occur."""
     report = CheckReport()
-    for recipe_id, _source, data in items:
+    for recipe_id, source, data in items:
         if not isinstance(data, dict):
             report.unreadable += 1
             continue
@@ -323,11 +339,20 @@ def check_recipes(
             if spec is None:
                 report.undescribed[recipe_type or "<no type>"] += 1
                 continue
-            _record(report, spec, recipe_id, check_recipe(spec, recipe, registry, catalog))
+            issues = check_recipe(spec, recipe, registry, catalog)
+            _record(report, spec, recipe_id, issues, source, wrapped=recipe is not data)
     return report
 
 
-def _record(report: CheckReport, spec: RecipeTypeSpec, recipe_id: str, issues: list[Issue]) -> None:
+def _record(
+    report: CheckReport,
+    spec: RecipeTypeSpec,
+    recipe_id: str,
+    issues: list[Issue],
+    source: str,
+    *,
+    wrapped: bool,
+) -> None:
     stats = report.described.setdefault(spec.type_id, TypeStats())
     stats.total += 1
     if not issues:
@@ -335,9 +360,14 @@ def _record(report: CheckReport, spec: RecipeTypeSpec, recipe_id: str, issues: l
         return
     counted: set[tuple[str, str, str]] = set()
     for issue in issues:
+        if issue.kind == "unknown_id":
+            recipes = report.unknown_ids.setdefault(issue.detail, [])
+            if recipe_id not in recipes:
+                recipes.append(recipe_id)
+            report.uses.append(ItemUse(recipe_id, source, issue.path, issue.detail, wrapped))
         key = (issue.kind, _normalize(issue.path), issue.message)
         if key in counted:
-            continue
+            continue  # one recipe counts once per problem
         counted.add(key)
         group = stats.groups.setdefault(key, ProblemGroup())
         group.count += 1

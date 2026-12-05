@@ -12,7 +12,7 @@
         {"path": "container", "kind": "stack", "role": "input", "label": "Container", "accepts": ["item", "tag"]},
         {"path": "experience", "kind": "number", "label": "Experience", "min": 0},
         {"path": "fermentingtime", "kind": "integer", "label": "Fermenting time (ticks)", "min": 1},
-        {"path": "fluiditem", "kind": "stack", "role": "input", "label": "Fluid item", "accepts": ["item", "tag"], "required": true},
+        {"path": "fluiditem", "kind": "stack", "role": "input", "label": "Fluid item", "accepts": ["item", "tag"]},
         {"path": "ingredients", "kind": "stacks", "role": "input", "label": "Ingredients", "accepts": ["item", "tag"], "min": 1, "required": true},
         {"path": "recipe_book_tab", "kind": "string", "label": "Recipe book tab"},
         {"path": "result", "kind": "stack", "role": "output", "label": "Result", "accepts": ["item"], "required": true},
