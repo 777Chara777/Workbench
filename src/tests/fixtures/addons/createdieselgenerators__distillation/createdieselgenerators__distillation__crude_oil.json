@@ -1,0 +1,21 @@
+{
+  "type": "createdieselgenerators:distillation",
+  "ingredients": [
+    {
+      "fluidTag": "c:crude_oil",
+      "amount": 8100
+    }
+  ],
+  "heatRequirement": "heated",
+  "processingTime": 100,
+  "results": [
+    {
+      "fluid": "createdieselgenerators:diesel",
+      "amount": 4050
+    },
+    {
+      "fluid": "createdieselgenerators:gasoline",
+      "amount": 4050
+    }
+  ]
+}
