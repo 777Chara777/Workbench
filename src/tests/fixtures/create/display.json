@@ -1,0 +1,78 @@
+{
+  "type": "create:sequenced_assembly",
+  "ingredient": {
+    "item": "funnymod:textolite"
+  },
+  "loops": 10,
+  "results": [
+    {
+      "chance": 120.0,
+      "item": "funnymod:display"
+    },
+    {
+      "chance": 5.0,
+      "item": "create:electron_tube"
+    },
+    {
+      "chance": 12.0,
+      "item": "createaddition:copper_wire"
+    },
+    {
+      "chance": 1.0,
+      "item": "create:display_beard"
+    }
+  ],
+  "sequence": [
+    {
+      "type": "create:deploying",
+      "ingredients": [
+        {
+          "item": "funnymod:incomplete_display"
+        },
+        {
+          "item": "minecraft:flint"
+        }
+      ],
+      "results": [
+        {
+          "item": "funnymod:textolite"
+        }
+      ]
+    },
+    {
+      "type": "create:deploying",
+      "ingredients": [
+        {
+          "item": "funnymod:incomplete_display"
+        },
+        {
+          "item": "createaddition:copper_wire"
+        }
+      ],
+      "results": [
+        {
+          "item": "funnymod:textolite"
+        }
+      ]
+    },
+    {
+      "type": "create:deploying",
+      "ingredients": [
+        {
+          "item": "funnymod:incomplete_display"
+        },
+        {
+          "item": "create:electron_tube"
+        }
+      ],
+      "results": [
+        {
+          "item": "funnymod:textolite"
+        }
+      ]
+    }
+  ],
+  "transitionalItem": {
+    "item": "funnymod:incomplete_display"
+  }
+}

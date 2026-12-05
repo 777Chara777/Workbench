@@ -1,1 +1,3 @@
-fixtures/
+fixtures/**
+!fixtures/create
+!fixtures/create/**
