@@ -150,3 +150,15 @@ class RconClient:
         if self._socket is None:
             raise RconError("Not connected")
         return self._socket
+
+
+def reload_datapacks(
+    root: Path,
+    host: str | None = None,
+    port: int | None = None,
+    password: str | None = None,
+) -> tuple[RconSettings, str]:
+    """Send ``reload`` to the running server. Raises RconError when that is not possible."""
+    settings = resolve_rcon(root, host, port, password)
+    with RconClient(settings.host, settings.port, settings.password) as rcon:
+        return settings, rcon.command("reload")
