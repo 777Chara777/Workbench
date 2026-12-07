@@ -1,3 +1,7 @@
+"""Answer protocol requests using the service layer."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,15 +17,16 @@ from protocol.recipes import RECIPE_LIST, RecipeListData, RecipeListParams, Reci
 from protocol.version import PROTOCOL_VERSION
 from pydantic import ValidationError
 
-from rserver.recipes.discovery import DiscoveredRecipe, discover_recipes
-from rserver.sources.modpack import ModpackScanError, scan_modpack
+from rserver.workspace.project import Project, ProjectError
+from rserver.workspace.queries import RecipeEntry, build_recipe_index
 
 
 @dataclass
 class ServerState:
     """What the server remembers between requests."""
 
-    recipes: list[DiscoveredRecipe] | None = None
+    project: Project | None = None
+    index: list[RecipeEntry] | None = None  # built when the recipes are first asked for
 
 
 def _error(request: Request, code: str, message: str) -> Response:
@@ -34,12 +39,7 @@ def _error(request: Request, code: str, message: str) -> Response:
 
 
 def _ok(request: Request, payload: dict[str, Any]) -> Response:
-    return Response(
-        request_id=request.request_id,
-        type=request.type,
-        success=True,
-        payload=payload,
-    )
+    return Response(request_id=request.request_id, type=request.type, success=True, payload=payload)
 
 
 def _handle_scan(request: Request, state: ServerState) -> Response:
@@ -48,13 +48,14 @@ def _handle_scan(request: Request, state: ServerState) -> Response:
     except ValidationError as exc:
         return _error(request, "invalid_payload", str(exc))
 
+    project = Project(params.modpack_path)
     try:
-        result = scan_modpack(params.modpack_path)
-    except ModpackScanError as exc:
+        result = project.scan
+    except ProjectError as exc:
         return _error(request, "scan_failed", str(exc))
 
-    state.recipes = discover_recipes(result)
-
+    state.project = project
+    state.index = None
     data = ModpackScanData(
         modpack_path=result.modpack_path,
         mod_count=len(result.mods),
@@ -75,25 +76,27 @@ def _handle_scan(request: Request, state: ServerState) -> Response:
     return _ok(request, data.model_dump())
 
 
-def _matches(recipe: DiscoveredRecipe, params: RecipeListParams) -> bool:
-    if params.mod_id is not None and recipe.mod_id != params.mod_id:
+def _matches(entry: RecipeEntry, params: RecipeListParams) -> bool:
+    if params.namespace is not None and entry.recipe_id.partition(":")[0] != params.namespace:
         return False
-    if params.recipe_type is not None and recipe.recipe_type != params.recipe_type:
+    if params.recipe_type is not None and entry.recipe_type != params.recipe_type:
         return False
-    if params.status is not None and recipe.status != params.status:
+    if params.status is not None and entry.status != params.status:
         return False
-    return not (params.query and params.query.lower() not in recipe.recipe_id.lower())
+    return not (params.query and params.query.lower() not in entry.recipe_id.lower())
 
 
 def _handle_recipe_list(request: Request, state: ServerState) -> Response:
-    if state.recipes is None:
+    if state.project is None:
         return _error(request, "no_modpack", "Send modpack.scan first")
     try:
         params = RecipeListParams.model_validate(request.payload)
     except ValidationError as exc:
         return _error(request, "invalid_payload", str(exc))
+    if state.index is None:
+        state.index = build_recipe_index(state.project)
 
-    matched = [recipe for recipe in state.recipes if _matches(recipe, params)]
+    matched = [entry for entry in state.index if _matches(entry, params)]
     page = matched[params.offset : params.offset + params.limit]
     data = RecipeListData(
         total=len(matched),
@@ -101,13 +104,13 @@ def _handle_recipe_list(request: Request, state: ServerState) -> Response:
         limit=params.limit,
         recipes=[
             RecipeSummary(
-                recipe_id=r.recipe_id,
-                mod_id=r.mod_id,
-                recipe_type=r.recipe_type,
-                status=r.status,
-                error=r.error,
+                recipe_id=e.recipe_id,
+                source=e.source,
+                recipe_type=e.recipe_type,
+                status=e.status,
+                issue_count=e.issue_count,
             )
-            for r in page
+            for e in page
         ],
     )
     return _ok(request, data.model_dump())

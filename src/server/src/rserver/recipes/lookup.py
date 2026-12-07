@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -26,8 +26,13 @@ def read_jar_recipe(modpack_path: str | Path, mod: ModInfo, recipe: RecipeFile) 
         return json.loads(archive.read(recipe.archive_path).decode("utf-8-sig"))
 
 
-def iter_jar_recipe_json(scan: ModpackScanResult) -> Iterator[tuple[ModInfo, RecipeFile, Any]]:
-    """Read every recipe file of every JAR, opening each JAR once. Unreadable files are skipped."""
+def iter_jar_recipe_json(
+    scan: ModpackScanResult, wanted: Callable[[str], bool] | None = None
+) -> Iterator[tuple[ModInfo, RecipeFile, Any]]:
+    """Read the recipe files of every JAR, opening each JAR once. Unreadable files are skipped.
+
+    ``wanted`` decides by recipe ID whether a file is read at all.
+    """
     root = Path(scan.modpack_path)
     for mod in scan.mods:
         if not mod.recipes:
@@ -35,6 +40,8 @@ def iter_jar_recipe_json(scan: ModpackScanResult) -> Iterator[tuple[ModInfo, Rec
         try:
             with zipfile.ZipFile(root / mod.jar_path) as archive:
                 for recipe in mod.recipes:
+                    if wanted is not None and not wanted(recipe.recipe_id):
+                        continue
                     try:
                         data = json.loads(archive.read(recipe.archive_path).decode("utf-8-sig"))
                     except (KeyError, OSError, ValueError, RuntimeError):

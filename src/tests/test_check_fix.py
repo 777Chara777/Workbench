@@ -147,7 +147,8 @@ def test_a_mod_recipe_that_a_pack_overrides_is_not_touched(modpack, monkeypatch,
 
     _, out = _check(monkeypatch, capsys, modpack, "--fix")
 
-    assert "a datapack (tweaks) overrides it" in out
+    assert out.count(f"{DISPLAY}  [") == 1  # one recipe is fixed, the mod's copy is left out
+    assert "[pack tweaks -> tweaks]" in out
     assert _result_item(_pack_file(modpack, "tweaks")) == "create:display_board"
     assert not _pack_file(modpack, "workbench").exists()
 
