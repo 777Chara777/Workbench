@@ -127,7 +127,6 @@ def restore_recipes(project: Project, pack_name: str, recipe_ids: list[str]) -> 
     )
 
 
-
 @dataclass(frozen=True, slots=True)
 class ItemWarning:
     """An item ID in an edited recipe that no mod assets define, with guesses of what was meant."""
@@ -291,7 +290,6 @@ def _validate_edit(
     return warnings
 
 
-
 @dataclass(frozen=True, slots=True)
 class FixedRecipe:
     recipe_id: str
@@ -310,7 +308,7 @@ class SkippedRecipe:
 @dataclass(frozen=True, slots=True)
 class FixOutcome:
     plan: FixPlan
-    items: tuple[FixedRecipe | SkippedRecipe, ...] 
+    items: tuple[FixedRecipe | SkippedRecipe, ...]
     written: tuple[Path, ...]
     dry_run: bool
 
