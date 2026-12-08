@@ -14,6 +14,13 @@ from pathlib import Path
 
 from rserver.integrations.check import CheckReport, Issue
 from rserver.integrations.describe import render_recipe
+from rserver.integrations.loader import (
+    IntegrationError,
+    load_builtins,
+    load_integration_file,
+    load_registry,
+    user_integrations_dir,
+)
 from rserver.recipes.datapack_state import find_conflicts
 from rserver.sources.assets import DEFAULT_LANG, ItemCatalog
 from rserver.sources.suggest import suggest_items
@@ -71,6 +78,76 @@ def _split_edit(item: str) -> tuple[str, str]:
 
 
 # --- reading ---------------------------------------------------------------------------------
+
+
+def _warn_integrations(project: Project) -> None:
+    """Say which description files were skipped, so a broken file is not silently ignored."""
+    for problem in project.integration_load.problems:
+        print(f"Warning: {problem}", file=sys.stderr)
+
+
+def _cmd_integrations(args: argparse.Namespace) -> int:
+    if args.integrations_command == "validate":
+        return _validate_integrations(args.files)
+    if args.server:
+        project = Project.open(args.server)
+        load, folders = project.integration_load, project.integration_folders
+    else:
+        folders = [("user folder", user_integrations_dir())]
+        load = load_registry(folders)
+    registry = load.registry
+    for origin in ("built-in", "user folder", "server folder"):
+        group = [i for i in registry.integrations if i.origin == origin]
+        if not group:
+            continue
+        print(f"{origin}:")
+        for integration in group:
+            owned = registry.owned_types(integration)
+            replaced = len(integration.recipe_types) - len(owned)
+            extra = f", {replaced} replaced by a later file" if replaced else ""
+            where = f"  [{integration.source}]" if origin != "built-in" else ""
+            print(f"  {integration.id:<26} {len(owned)} recipe types{extra}{where}")
+    if load.notes:
+        print("\nDescriptions that replaced another one:")
+        for note in load.notes:
+            print(f"  {note}")
+    if load.problems:
+        print("\nFiles that could not be used:")
+        for problem in load.problems:
+            print(f"  {problem}")
+    print("\nFolders for your own descriptions (*.json):")
+    for origin, folder in folders:
+        count = len(list(folder.glob("*.json"))) if folder.is_dir() else None
+        state = "missing" if count is None else f"{count} files"
+        print(f"  {origin}: {folder}  ({state})")
+    return 0
+
+
+def _validate_integrations(files: list[str]) -> int:
+    """Check description files against the format, the way Workbench would load them."""
+    builtin = load_builtins()
+    failed = 0
+    for name in files:
+        path = Path(name)
+        try:
+            integration = load_integration_file(path)
+        except IntegrationError as exc:
+            failed += 1
+            print(f"FAILED  {path}")
+            for problem in exc.problems:
+                print(f"    {problem}")
+            continue
+        except (OSError, UnicodeDecodeError) as exc:
+            failed += 1
+            print(f"FAILED  {path}\n    {exc}")
+            continue
+        types = sorted(integration.recipe_types)
+        print(f"OK      {path}: {integration.id} ({integration.name}), {len(types)} recipe types")
+        for type_id in types:
+            existing = builtin.integration_for(type_id)
+            note = f"  (replaces the built-in description of {existing.id})" if existing else ""
+            print(f"    {type_id}{note}")
+    return 1 if failed else 0
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
@@ -146,6 +223,7 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 def _cmd_find(args: argparse.Namespace) -> int:
     project = Project.open(args.server, world=args.world)
+    _warn_integrations(project)
     hits = search_recipes(
         project,
         args.query,
@@ -170,6 +248,7 @@ def _cmd_find(args: argparse.Namespace) -> int:
 
 def _cmd_show(args: argparse.Namespace) -> int:
     project = Project.open(args.server, world=args.world)
+    _warn_integrations(project)
     sources = project.read_recipe(args.recipe_id)
     _warn_all([source.error for source in sources if source.error])
     readable = [source for source in sources if source.error is None]
@@ -228,6 +307,7 @@ def _print_unknown_ids(report: CheckReport, catalog: ItemCatalog, top: int) -> N
 
 def _cmd_check(args: argparse.Namespace) -> int:
     project = Project.open(args.server, world=args.world, mc_version=args.mc_version)
+    _warn_integrations(project)
     if args.fix and args.no_assets:
         raise CliError("--fix needs the item catalog, so it cannot be combined with --no-assets")
     if (args.unsafe_fixes or args.dry_run) and not args.fix:
@@ -365,6 +445,7 @@ def _cmd_restore(args: argparse.Namespace) -> int:
 
 def _cmd_edit(args: argparse.Namespace) -> int:
     project = Project.open(args.server, world=args.world, mc_version=args.mc_version)
+    _warn_integrations(project)
     edits = [_split_edit(item) for item in args.edits]
     result = edit_recipe(
         project,
@@ -511,6 +592,19 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Do not report unknown item IDs of this namespace (repeatable)",
     )
 
+    integrations = subparsers.add_parser(
+        "integrations", help="Show the loaded descriptions or validate description files"
+    )
+    integration_commands = integrations.add_subparsers(dest="integrations_command", required=True)
+    integrations_list = integration_commands.add_parser(
+        "list", help="Show which descriptions are loaded and where they come from"
+    )
+    integrations_list.add_argument("server", nargs="?", help="Server directory, to include its own")
+    integrations_validate = integration_commands.add_parser(
+        "validate", help="Check description files against the format"
+    )
+    integrations_validate.add_argument("files", nargs="+", help="Description files (*.json)")
+
     listing = subparsers.add_parser("list", help="Show what a datapack disables or replaces")
     _add_pack_options(listing, default_pack=None, with_version=False)
 
@@ -551,6 +645,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 _COMMANDS = {
     "scan": _cmd_scan,
+    "integrations": _cmd_integrations,
     "samples": _cmd_samples,
     "datapacks": _cmd_datapacks,
     "find": _cmd_find,

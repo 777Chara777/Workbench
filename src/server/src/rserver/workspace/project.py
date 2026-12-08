@@ -13,7 +13,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
-from rserver.integrations.loader import load_builtins
+from rserver.integrations.loader import RegistryLoad, load_registry, user_integrations_dir
 from rserver.integrations.registry import IntegrationRegistry
 from rserver.recipes.datapack_state import PackRecipe, classify_pack_recipes, read_pack_json
 from rserver.recipes.lookup import find_jar_recipes, iter_jar_recipe_json, read_jar_recipe
@@ -35,7 +35,7 @@ class RecipeFileData:
     """One recipe file as it was read: where it lives and what is in it."""
 
     recipe_id: str
-    source: str
+    source: str  # the JAR path, or "pack <name>"
     data: Any
 
 
@@ -55,8 +55,8 @@ class PackSession:
     name: str
     directory: Path
     overlay: Overlay
-    existing: DatapackInfo | None
-    problems: list[str]
+    existing: DatapackInfo | None  # None: the pack does not exist yet
+    problems: list[str]  # files in it that could not be read
 
 
 class Project:
@@ -81,6 +81,8 @@ class Project:
             raise ProjectError(f"Not a directory: {root}")
         return cls(root, **options)
 
+    # --- what is on disk ---------------------------------------------------------------
+
     @property
     def world(self) -> str:
         return self._world or find_world_name(self.root)
@@ -101,9 +103,23 @@ class Project:
         """Recipe IDs found in the mod JARs."""
         return {recipe.recipe_id for mod in self.scan.mods for recipe in mod.recipes}
 
+    @property
+    def integration_folders(self) -> list[tuple[str, Path]]:
+        """Where descriptions of your own are read from, the most specific place last."""
+        return [
+            ("user folder", user_integrations_dir()),
+            ("server folder", self.root / "workbench" / "integrations"),
+        ]
+
     @cached_property
+    def integration_load(self) -> RegistryLoad:
+        if self._registry is not None:
+            return RegistryLoad(self._registry)
+        return load_registry(self.integration_folders)
+
+    @property
     def registry(self) -> IntegrationRegistry:
-        return self._registry if self._registry is not None else load_builtins()
+        return self.integration_load.registry
 
     def catalog(self, lang: str = DEFAULT_LANG) -> ItemCatalog:
         if lang not in self._catalogs:
@@ -114,6 +130,8 @@ class Project:
         """Forget what was read from the datapacks. Call it after files were written."""
         for name in ("datapacks", "pack_recipe_ids"):
             self.__dict__.pop(name, None)
+
+    # --- version and loader --------------------------------------------------------------
 
     @property
     def minecraft_version(self) -> str | None:
@@ -131,6 +149,8 @@ class Project:
     @property
     def loader(self) -> str:
         return detect_loader(self.scan)
+
+    # --- datapacks -------------------------------------------------------------------------
 
     @property
     def pack_names(self) -> list[str]:
@@ -168,6 +188,8 @@ class Project:
     def classify_datapacks(self) -> list[PackRecipe]:
         """What every recipe file in the datapacks does to the recipes below it."""
         return classify_pack_recipes(self.root, self.datapacks, self.base_ids)
+
+    # --- recipes ---------------------------------------------------------------------------
 
     def iter_recipes(
         self,
