@@ -132,3 +132,11 @@ def closed_port() -> int:
     port: int = probe.getsockname()[1]
     probe.close()
     return port
+
+
+@pytest.fixture(autouse=True)
+def _isolated_config(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tests must not read the descriptions in the real user folder of whoever runs them."""
+    monkeypatch.setenv("WORKBENCH_CONFIG_DIR", str(tmp_path_factory.mktemp("config")))

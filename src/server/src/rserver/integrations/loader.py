@@ -6,8 +6,12 @@ with the place where it was found. Unknown keys are errors: they are almost alwa
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import os
 import re
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -46,6 +50,7 @@ _FIELD_KEYS = frozenset(
         "notes",
     }
 )
+# Keys that only make sense for some kinds of fields.
 _ONLY_FOR_KINDS: dict[str, frozenset[str]] = {
     "accepts": STACK_KINDS,
     "chance": frozenset({"stacks", "stack"}),
@@ -92,8 +97,68 @@ def load_builtins() -> IntegrationRegistry:
     package = resources.files("rserver.integrations.builtins")
     for entry in sorted(package.iterdir(), key=lambda item: item.name):
         if entry.name.endswith(".json"):
-            registry.add(_parse_text(entry.read_text(encoding="utf-8-sig"), entry.name))
+            parsed = _parse_text(entry.read_text(encoding="utf-8-sig"), entry.name)
+            registry.add(dataclasses.replace(parsed, origin="built-in", source=entry.name))
     return registry
+
+
+CONFIG_DIR_ENV = "WORKBENCH_CONFIG_DIR"
+
+
+def user_integrations_dir() -> Path:
+    """Where a user keeps their own descriptions, for every server.
+
+    ``WORKBENCH_CONFIG_DIR`` moves the whole configuration folder (handy for a portable copy).
+    """
+    override = os.environ.get(CONFIG_DIR_ENV)
+    if override:
+        base = Path(override)
+    elif os.name == "nt":
+        appdata = os.environ.get("APPDATA")
+        base = (Path(appdata) if appdata else Path.home() / "AppData" / "Roaming") / "Workbench"
+    else:
+        config = os.environ.get("XDG_CONFIG_HOME")
+        base = (Path(config) if config else Path.home() / ".config") / "workbench"
+    return base / "integrations"
+
+
+@dataclass
+class RegistryLoad:
+    """Every description in use, and what was said about loading them."""
+
+    registry: IntegrationRegistry
+    notes: list[str] = field(default_factory=list)  # a description replaced another one
+    problems: list[str] = field(default_factory=list)  # files that were skipped, and why
+
+
+def load_registry(folders: Sequence[tuple[str, Path]] = ()) -> RegistryLoad:
+    """The built-in descriptions, then the ``*.json`` files of each folder in turn.
+
+    A later description replaces an earlier one for the same recipe type, so the most specific
+    place wins. A file that does not follow the format is skipped and reported, never fatal.
+    """
+    registry = load_builtins()
+    notes: list[str] = []
+    problems: list[str] = []
+    for origin, folder in folders:
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob("*.json")):
+            try:
+                parsed = load_integration_file(path)
+            except IntegrationError as exc:
+                problems.extend(f"{path}: {problem}" for problem in exc.problems)
+                continue
+            except (OSError, UnicodeDecodeError) as exc:
+                problems.append(f"{path}: {exc}")
+                continue
+            integration = dataclasses.replace(parsed, origin=origin, source=str(path))
+            for replaced in registry.add(integration, replace=True):
+                notes.append(
+                    f"{replaced.type_id}: {integration.id} ({origin}) replaces "
+                    f"{replaced.previous.id} ({replaced.previous.origin})"
+                )
+    return RegistryLoad(registry, notes, problems)
 
 
 def _parse_text(text: str, source: str) -> Integration:
@@ -109,8 +174,15 @@ def _parse_top(data: Any, problems: _Problems) -> Integration | None:
         problems.add("file", "must be a JSON object")
         return None
     _reject_unknown(data, _TOP_KEYS, "file", problems)
-    if data.get("format") != FORMAT_VERSION:
-        problems.add("format", f"must be {FORMAT_VERSION}, got {data.get('format')!r}")
+    file_format = data.get("format")
+    if isinstance(file_format, int) and file_format > FORMAT_VERSION:
+        problems.add(
+            "format",
+            f"{file_format} is newer than this Workbench understands (format {FORMAT_VERSION}), "
+            "please update Workbench",
+        )
+    elif file_format != FORMAT_VERSION:
+        problems.add("format", f"must be {FORMAT_VERSION}, got {file_format!r}")
 
     integration_id = data.get("id")
     if not isinstance(integration_id, str) or not _INTEGRATION_ID.match(integration_id):
