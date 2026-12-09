@@ -32,7 +32,7 @@ include = ["*.py", "*.pyi", "**/pyproject.toml"]
 src = [
     "src/client/src",
     "src/server/src",
-    "packages/package/src",
+    "packages/protocol/src",
 ]
 
 [tool.ruff.lint]
