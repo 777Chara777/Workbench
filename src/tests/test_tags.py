@@ -62,7 +62,7 @@ def test_bad_tag_files_are_described_not_fatal() -> None:
     )
     assert not replace and entries == (TagEntry("ok:fine", False),)
     assert problems == [
-        "replace must be true or false",
+        "replace must be true or false, found 'yes'",
         "values[1] is not a valid entry",
         "values[2] is not a valid entry",
     ]
@@ -369,3 +369,37 @@ def test_a_tag_that_includes_a_broken_tag_is_broken_too() -> None:
 
     assert outer is not None and outer.broken == ("c:inner",) and outer.missing == ()
     assert tolerant is not None and tolerant.broken == ()  # an optional reference may fail
+
+
+def test_flags_written_as_text_or_numbers_are_read_but_reported() -> None:
+    replace, entries, problems = parse_tag(
+        {
+            "replace": "true",
+            "values": [{"id": "a:b", "required": "false"}, {"id": "a:c", "required": 0}],
+        }
+    )
+
+    assert replace is True
+    assert [e.required for e in entries] == [False, False]
+    assert problems == [
+        "replace is the text 'true', not true: the game may refuse the file",
+        "values[0].required is the text 'false', not false: the game may refuse the file",
+        "values[1].required is the number 0, not true or false: the game may refuse the file",
+    ]
+
+
+def test_listing_can_show_only_the_tags_that_cannot_load(modpack) -> None:
+    modpack.add_mod(
+        "a",
+        {},
+        files={
+            modpack.tag_path("c:fine"): json.dumps(_tag(["a:x"])),
+            modpack.tag_path("c:broken"): json.dumps(_tag(["#c:gone"])),
+            modpack.tag_path("c:outer"): json.dumps(_tag(["#c:broken"])),
+        },
+    )
+    project = Project.open(modpack.root)
+
+    problems = list_tags(project, only_problems=True)
+
+    assert [t.tag_id for t in problems] == ["c:broken", "c:outer"]

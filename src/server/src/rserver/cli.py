@@ -173,7 +173,13 @@ def _cmd_tags(args: argparse.Namespace) -> int:
 
 
 def _tags_list(args: argparse.Namespace, project: Project) -> int:
-    summaries = list_tags(project, args.query, folder=args.kind, namespace=args.namespace)
+    summaries = list_tags(
+        project,
+        args.query,
+        folder=args.kind,
+        namespace=args.namespace,
+        only_problems=args.problems,
+    )
     shown = summaries if args.limit <= 0 else summaries[: args.limit]
     for tag in shown:
         problems = (
@@ -691,6 +697,7 @@ def _build_parser() -> argparse.ArgumentParser:
     tags_list.add_argument("query", nargs="?", help="Part of a tag ID, e.g. ingots")
     tags_list.add_argument("--namespace", help="Only tags of this namespace, e.g. c")
     tags_list.add_argument("--limit", type=int, default=40, help="Show at most N tags (0 = all)")
+    tags_list.add_argument("--problems", action="store_true", help="Only tags that cannot load")
     tags_show = tag_commands.add_parser("show", help="Show what one tag contains and where from")
     tags_show.add_argument("server", help="Path to the server directory")
     tags_show.add_argument("tag", help="Tag ID, e.g. c:ingots/iron (a leading # is fine)")

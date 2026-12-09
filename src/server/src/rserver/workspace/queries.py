@@ -87,8 +87,8 @@ def _entry_for(project: Project, recipe_id: str, source: str, data: Any) -> Reci
 @dataclass
 class CheckOutcome:
     report: CheckReport
-    catalog: ItemCatalog | None
-    warnings: list[str]
+    catalog: ItemCatalog | None  # None when item IDs were not checked
+    warnings: list[str]  # things to tell the user before the report
 
 
 def check_project(
@@ -118,6 +118,7 @@ def check_project(
     if catalog is not None:
         warnings.extend(f"{w.path}: {w.message}" for w in catalog.warnings)
 
+    # A mod's recipe that a datapack overrides never takes effect, so it is not checked.
     effective = project.iter_recipes(include_shadowed=False)
     items = ((r.recipe_id, r.source, r.data) for r in effective)
     report = check_recipes(items, project.registry, only_type, catalog)
@@ -126,7 +127,7 @@ def check_project(
 
 @dataclass(frozen=True, slots=True)
 class Sample:
-    recipe_type: str
+    recipe_type: str  # "no_type" when the recipe has none
     recipe_id: str
     data: Any
 
@@ -147,7 +148,7 @@ def collect_samples(project: Project, per_type: int = 2) -> list[Sample]:
 @dataclass(frozen=True, slots=True)
 class PackListing:
     name: str
-    rows: tuple[tuple[str, str], ...]
+    rows: tuple[tuple[str, str], ...]  # (label, recipe ID); label is "disabled" or "custom"
     problems: tuple[str, ...]
 
 
@@ -168,9 +169,9 @@ def list_pack(project: Project, name: str) -> PackListing:
 class TagSummary:
     folder: str
     tag_id: str
-    files: int
-    values: int
-    problems: int
+    files: int  # how many files define it
+    values: int  # members after merging
+    problems: int  # missing required references and cycles
 
 
 def list_tags(
@@ -179,6 +180,7 @@ def list_tags(
     *,
     folder: str = "items",
     namespace: str | None = None,
+    only_problems: bool = False,
 ) -> list[TagSummary]:
     """The tags of one kind, merged, filtered by part of the ID and by namespace."""
     index = project.tag_index
@@ -194,6 +196,8 @@ def list_tags(
         if resolved is None:
             continue
         problems = len(resolved.missing) + len(resolved.cycles) + len(resolved.broken)
+        if only_problems and not problems:
+            continue
         summaries.append(
             TagSummary(folder, tag_id, len(resolved.files), len(resolved.values), problems)
         )

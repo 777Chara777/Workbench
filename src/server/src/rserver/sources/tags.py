@@ -88,34 +88,59 @@ def parse_tag(data: Any) -> tuple[bool, tuple[TagEntry, ...], list[str]]:
     if not isinstance(data, dict):
         return False, (), ["a tag file must be an object"]
     problems: list[str] = []
-    replace = data.get("replace", False)
-    if not isinstance(replace, bool):
-        problems.append("replace must be true or false")
-        replace = False
+    replace, problem = _read_flag(data.get("replace", False), "replace")
+    if problem:
+        problems.append(problem)
     values = data.get("values")
     if not isinstance(values, list):
         problems.append("values must be a list")
         return replace, (), problems
     entries: list[TagEntry] = []
     for index, raw in enumerate(values):
-        entry = _parse_entry(raw)
-        if entry is None:
-            problems.append(f"values[{index}] is not a valid entry")
-        else:
+        entry, problem = _parse_entry(raw, f"values[{index}]")
+        if entry is not None:
             entries.append(entry)
+        if problem:
+            problems.append(problem)
     return replace, tuple(entries), problems
 
 
-def _parse_entry(raw: Any) -> TagEntry | None:
+def _read_flag(value: Any, name: str) -> tuple[bool, str | None]:
+    """Read ``true`` or ``false``. Other spellings are still read, but reported.
+
+    Minecraft 1.20 reads tag files with a strict parser, so a flag written as the text "false"
+    is, as far as I know, refused by the game together with the whole file. The values are
+    still shown here, with a warning, so the file can be found and fixed.
+    """
+    if isinstance(value, bool):
+        return value, None
+    if isinstance(value, str) and value.lower() in ("true", "false"):
+        wanted = value.lower()
+        return (
+            wanted == "true",
+            f"{name} is the text {value!r}, not {wanted}: the game may refuse the file",
+        )
+    if isinstance(value, int | float):
+        return (
+            value != 0,
+            f"{name} is the number {value!r}, not true or false: the game may refuse the file",
+        )
+    return False, f"{name} must be true or false, found {value!r}"
+
+
+def _parse_entry(raw: Any, where: str) -> tuple[TagEntry | None, str | None]:
     required = True
+    problem: str | None = None
     if isinstance(raw, dict):
-        required = raw.get("required", True) is not False
+        required, problem = _read_flag(raw.get("required", True), f"{where}.required")
         raw = raw.get("id")
     if not isinstance(raw, str) or not raw or any(ch.isspace() for ch in raw):
-        return None
+        return None, f"{where} is not a valid entry"
     if raw.startswith("#"):
-        return TagEntry(raw[1:], True, required) if len(raw) > 1 else None
-    return TagEntry(raw, False, required)
+        if len(raw) == 1:
+            return None, f"{where} is not a valid entry"
+        return TagEntry(raw[1:], True, required), problem
+    return TagEntry(raw, False, required), problem
 
 
 class TagIndex:
