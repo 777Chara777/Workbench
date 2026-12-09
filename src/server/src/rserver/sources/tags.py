@@ -1,0 +1,269 @@
+"""Tags: named groups of items (or blocks, fluids ...) that recipes and other data refer to.
+
+One tag ID can be defined by many files, in mods and in datapacks. Minecraft merges them in load
+order, and a file that says ``"replace": true`` throws away what the files before it gave.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from rserver.sources.datapack import DatapackInfo
+from rserver.sources.modpack import ModInfo
+
+# 1.21 writes these folders in the singular; both spellings mean the same kind of tag.
+_FOLDER_NAMES = {
+    "item": "items",
+    "block": "blocks",
+    "fluid": "fluids",
+    "entity_type": "entity_types",
+    "game_event": "game_events",
+}
+_MAX_NESTING = 3  # a JAR inside a JAR inside a JAR
+
+
+def canonical_folder(name: str) -> str:
+    return _FOLDER_NAMES.get(name, name)
+
+
+@dataclass(frozen=True, slots=True)
+class TagEntry:
+    value: str  # "minecraft:stone", or the ID of another tag when ``is_tag``
+    is_tag: bool  # written as "#c:ingots"
+    required: bool = True  # a missing required tag breaks the whole tag
+
+
+@dataclass(frozen=True, slots=True)
+class TagFile:
+    folder: str  # "items", "blocks" ...
+    tag_id: str  # "c:ingots/iron"
+    source: str  # the JAR path, "<jar>!<inner jar>" or "pack <name>"
+    layer: int  # load order: mods first, then datapacks
+    replace: bool
+    entries: tuple[TagEntry, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedTag:
+    """A tag after all its files were merged."""
+
+    folder: str
+    tag_id: str
+    values: dict[str, tuple[str, ...]]  # member -> where it comes from
+    files: tuple[TagFile, ...]  # every file that defines the tag, in load order
+    references: tuple[str, ...]  # tags this one includes
+    missing: tuple[str, ...]  # required references that no scanned source defines
+    cycles: tuple[str, ...]  # references that lead back to this tag
+    broken: tuple[str, ...]  # required references to tags that cannot load themselves
+    discarded: tuple[str, ...]  # sources whose entries a later "replace" threw away
+
+
+def tag_location(archive_path: str) -> tuple[str, str, str] | None:
+    """Split ``data/<ns>/tags/<folder>/<path>.json`` into (namespace, folder, tag path)."""
+    parts = archive_path.split("/")
+    if (
+        len(parts) < 5
+        or parts[0] != "data"
+        or parts[2] != "tags"
+        or not archive_path.endswith(".json")
+    ):
+        return None
+    folder, rest = parts[3], parts[4:]
+    if folder == "worldgen" and len(rest) > 1:  # worldgen/biome, worldgen/structure ...
+        folder, rest = f"worldgen/{rest[0]}", rest[1:]
+    path = "/".join(rest)[: -len(".json")]
+    if not parts[1] or not path:
+        return None
+    return parts[1], canonical_folder(folder), path
+
+
+def parse_tag(data: Any) -> tuple[bool, tuple[TagEntry, ...], list[str]]:
+    """Read a tag file. Returns ``replace``, the entries, and what was wrong with the file."""
+    if not isinstance(data, dict):
+        return False, (), ["a tag file must be an object"]
+    problems: list[str] = []
+    replace = data.get("replace", False)
+    if not isinstance(replace, bool):
+        problems.append("replace must be true or false")
+        replace = False
+    values = data.get("values")
+    if not isinstance(values, list):
+        problems.append("values must be a list")
+        return replace, (), problems
+    entries: list[TagEntry] = []
+    for index, raw in enumerate(values):
+        entry = _parse_entry(raw)
+        if entry is None:
+            problems.append(f"values[{index}] is not a valid entry")
+        else:
+            entries.append(entry)
+    return replace, tuple(entries), problems
+
+
+def _parse_entry(raw: Any) -> TagEntry | None:
+    required = True
+    if isinstance(raw, dict):
+        required = raw.get("required", True) is not False
+        raw = raw.get("id")
+    if not isinstance(raw, str) or not raw or any(ch.isspace() for ch in raw):
+        return None
+    if raw.startswith("#"):
+        return TagEntry(raw[1:], True, required) if len(raw) > 1 else None
+    return TagEntry(raw, False, required)
+
+
+class TagIndex:
+    """Every tag file found in the mods and the datapacks, and the tags they add up to."""
+
+    def __init__(self) -> None:
+        self._files: dict[tuple[str, str], list[TagFile]] = {}
+        self._resolved: dict[tuple[str, str], ResolvedTag] = {}
+        self.warnings: list[str] = []  # files that could not be read
+
+    def add(self, file: TagFile) -> None:
+        self._files.setdefault((file.folder, file.tag_id), []).append(file)
+        self._resolved.clear()
+
+    def folders(self) -> list[str]:
+        return sorted({folder for folder, _ in self._files})
+
+    def tag_ids(self, folder: str) -> list[str]:
+        return sorted(tag_id for f, tag_id in self._files if f == folder)
+
+    def files(self, folder: str, tag_id: str) -> list[TagFile]:
+        return list(self._files.get((folder, tag_id), []))
+
+    def has(self, folder: str, tag_id: str) -> bool:
+        return (folder, tag_id) in self._files
+
+    def resolve(self, folder: str, tag_id: str) -> ResolvedTag | None:
+        """The tag with all its files merged, or None when no file defines it."""
+        return self._resolve(folder, tag_id, ())
+
+    def _resolve(
+        self, folder: str, tag_id: str, stack: tuple[tuple[str, str], ...]
+    ) -> ResolvedTag | None:
+        key = (folder, tag_id)
+        files = self._files.get(key)
+        if not files:
+            return None
+        if key in self._resolved:
+            return self._resolved[key]
+
+        values: dict[str, list[str]] = {}
+        references: list[str] = []
+        missing: list[str] = []
+        cycles: list[str] = []
+        broken: list[str] = []
+        discarded: list[str] = []
+        contributed: list[str] = []
+        for file in files:
+            if file.replace:
+                discarded.extend(contributed)
+                contributed.clear()
+                values.clear()
+            contributed.append(file.source)
+            for entry in file.entries:
+                if not entry.is_tag:
+                    values.setdefault(entry.value, []).append(file.source)
+                    continue
+                if entry.value not in references:
+                    references.append(entry.value)
+                if (folder, entry.value) == key or (folder, entry.value) in stack:
+                    cycles.append(entry.value)
+                    continue
+                inner = self._resolve(folder, entry.value, (*stack, key))
+                if inner is None:
+                    # Vanilla tags live in the server jar, which is not scanned.
+                    if entry.required and not entry.value.startswith("minecraft:"):
+                        missing.append(entry.value)
+                    continue
+                if entry.required and (inner.missing or inner.cycles or inner.broken):
+                    broken.append(entry.value)
+                for member in inner.values:
+                    values.setdefault(member, []).append(f"{file.source} via #{entry.value}")
+        resolved = ResolvedTag(
+            folder,
+            tag_id,
+            {member: tuple(dict.fromkeys(sources)) for member, sources in values.items()},
+            tuple(files),
+            tuple(references),
+            tuple(dict.fromkeys(missing)),
+            tuple(dict.fromkeys(cycles)),
+            tuple(dict.fromkeys(broken)),
+            tuple(dict.fromkeys(discarded)),
+        )
+        self._resolved[key] = resolved
+        return resolved
+
+
+def scan_tags(root: Path, mods: Iterable[ModInfo], packs: Iterable[DatapackInfo]) -> TagIndex:
+    """Read the tag files of every mod JAR (and the JARs inside them) and every datapack."""
+    index = TagIndex()
+    layer = 0
+    for mod in mods:
+        layer += 1
+        try:
+            with zipfile.ZipFile(root / mod.jar_path) as archive:
+                _scan_archive(archive, mod.jar_path, index, layer, 0)
+        except (OSError, zipfile.BadZipFile) as exc:
+            index.warnings.append(f"{mod.jar_path}: {exc}")
+    for pack in packs:
+        layer += 1
+        label = f"pack {pack.name}"
+        location = root / pack.path
+        try:
+            if pack.kind == "directory":
+                _scan_directory(location, label, index, layer)
+            else:
+                with zipfile.ZipFile(location) as archive:
+                    _scan_archive(archive, label, index, layer, _MAX_NESTING)
+        except (OSError, zipfile.BadZipFile) as exc:
+            index.warnings.append(f"{label}: {exc}")
+    return index
+
+
+def _scan_archive(
+    archive: zipfile.ZipFile, label: str, index: TagIndex, layer: int, depth: int
+) -> None:
+    for name in archive.namelist():
+        if tag_location(name) is not None:
+            _add_file(index, label, name, layer, lambda n=name: archive.read(n))
+        elif depth < _MAX_NESTING and name.startswith("META-INF/jars/") and name.endswith(".jar"):
+            inner_label = f"{label}!{name.rsplit('/', 1)[-1]}"
+            try:
+                with zipfile.ZipFile(io.BytesIO(archive.read(name))) as inner:
+                    _scan_archive(inner, inner_label, index, layer, depth + 1)
+            except (OSError, zipfile.BadZipFile) as exc:
+                index.warnings.append(f"{inner_label}: {exc}")
+
+
+def _scan_directory(pack_dir: Path, label: str, index: TagIndex, layer: int) -> None:
+    data_dir = pack_dir / "data"
+    if not data_dir.is_dir():
+        return
+    for file in sorted(data_dir.rglob("*.json")):
+        relative = file.relative_to(pack_dir).as_posix()
+        if tag_location(relative) is not None:
+            _add_file(index, label, relative, layer, file.read_bytes)
+
+
+def _add_file(index: TagIndex, label: str, name: str, layer: int, read: Any) -> None:
+    located = tag_location(name)
+    if located is None:
+        return
+    namespace, folder, path = located
+    try:
+        data = json.loads(read().decode("utf-8-sig"))
+    except (OSError, ValueError, KeyError, RuntimeError) as exc:
+        index.warnings.append(f"{label}: {name}: {exc}")
+        return
+    replace, entries, problems = parse_tag(data)
+    index.warnings.extend(f"{label}: {name}: {problem}" for problem in problems)
+    index.add(TagFile(folder, f"{namespace}:{path}", label, layer, replace, entries))

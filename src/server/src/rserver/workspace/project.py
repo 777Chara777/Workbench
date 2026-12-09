@@ -20,6 +20,7 @@ from rserver.recipes.lookup import find_jar_recipes, iter_jar_recipe_json, read_
 from rserver.sources.assets import DEFAULT_LANG, ItemCatalog, scan_assets
 from rserver.sources.datapack import DatapackInfo, DatapackScanResult, scan_datapacks
 from rserver.sources.modpack import ModpackScanError, ModpackScanResult, scan_modpack
+from rserver.sources.tags import TagIndex, scan_tags
 from rserver.versions import PROFILES, VersionProfile
 from rserver.workspace.detect import detect_loader, detect_minecraft_version, find_world_name
 from rserver.workspace.loader import load_overlay
@@ -121,6 +122,11 @@ class Project:
     def registry(self) -> IntegrationRegistry:
         return self.integration_load.registry
 
+    @cached_property
+    def tag_index(self) -> TagIndex:
+        """Every tag of the mods and the datapacks. Reading them all takes a moment, once."""
+        return scan_tags(self.root, self.scan.mods, self.datapacks.datapacks)
+
     def catalog(self, lang: str = DEFAULT_LANG) -> ItemCatalog:
         if lang not in self._catalogs:
             self._catalogs[lang] = scan_assets(self.scan, lang)
@@ -128,7 +134,7 @@ class Project:
 
     def refresh(self) -> None:
         """Forget what was read from the datapacks. Call it after files were written."""
-        for name in ("datapacks", "pack_recipe_ids"):
+        for name in ("datapacks", "pack_recipe_ids", "tag_index"):
             self.__dict__.pop(name, None)
 
     # --- version and loader --------------------------------------------------------------
