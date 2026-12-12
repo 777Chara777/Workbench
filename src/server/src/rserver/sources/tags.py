@@ -44,7 +44,7 @@ class TagFile:
     folder: str  # "items", "blocks" ...
     tag_id: str  # "c:ingots/iron"
     source: str  # the JAR path, "<jar>!<inner jar>" or "pack <name>"
-    layer: int  # load order: mods first, then datapacks
+    layer: float  # load order: mods first, then datapacks
     replace: bool
     entries: tuple[TagEntry, ...]
 
@@ -171,6 +171,38 @@ class TagIndex:
         """The tag with all its files merged, or None when no file defines it."""
         return self._resolve(folder, tag_id, ())
 
+    def merged_entries(self, folder: str, tag_id: str) -> list[TagEntry]:
+        """What the files of a tag add up to before references are followed.
+
+        This is the list a single file with ``"replace": true`` would have to contain to give
+        the same tag.
+        """
+        entries: dict[tuple[str, bool], TagEntry] = {}
+        for file in self._files.get((folder, tag_id), []):
+            if file.replace:
+                entries.clear()
+            for entry in file.entries:
+                entries.setdefault((entry.value, entry.is_tag), entry)
+        return list(entries.values())
+
+    def with_file(
+        self, folder: str, tag_id: str, source: str, new_file: TagFile | None
+    ) -> TagIndex:
+        """A copy of the index in which the file of ``source`` is ``new_file`` (or is gone).
+
+        It answers "what would this tag be if I wrote this file?" without writing anything.
+        """
+        copy = TagIndex()
+        copy._files = {key: list(files) for key, files in self._files.items()}
+        key = (folder, tag_id)
+        kept = [f for f in copy._files.get(key, []) if f.source != source]
+        files = sorted([*kept, new_file] if new_file else kept, key=lambda f: f.layer)
+        if files:
+            copy._files[key] = files
+        else:
+            copy._files.pop(key, None)
+        return copy
+
     def _resolve(
         self, folder: str, tag_id: str, stack: tuple[tuple[str, str], ...]
     ) -> ResolvedTag | None:
@@ -226,6 +258,35 @@ class TagIndex:
         )
         self._resolved[key] = resolved
         return resolved
+
+
+@dataclass(frozen=True, slots=True)
+class PackTagFile:
+    folder: str
+    tag_id: str
+    archive_path: str  # the path inside the pack
+
+
+def pack_tag_files(root: Path, pack: DatapackInfo) -> list[PackTagFile]:
+    """The tag files of one datapack (a folder or a zip), without reading them."""
+    location = root / pack.path
+    if pack.kind == "directory":
+        data_dir = location / "data"
+        names = (
+            [f.relative_to(location).as_posix() for f in sorted(data_dir.rglob("*.json"))]
+            if data_dir.is_dir()
+            else []
+        )
+    else:
+        with zipfile.ZipFile(location) as archive:
+            names = archive.namelist()
+    found: list[PackTagFile] = []
+    for name in names:
+        located = tag_location(name)
+        if located is not None:
+            namespace, folder, path = located
+            found.append(PackTagFile(folder, f"{namespace}:{path}", name))
+    return found
 
 
 def scan_tags(root: Path, mods: Iterable[ModInfo], packs: Iterable[DatapackInfo]) -> TagIndex:

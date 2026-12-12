@@ -8,8 +8,9 @@ from typing import Any, Literal
 
 @dataclass(frozen=True, slots=True)
 class ResourceKey:
-    kind: Literal["recipe"]
+    kind: Literal["recipe", "tag"]
     id: str
+    folder: str = ""
 
 
 @dataclass(frozen=True, slots=True)

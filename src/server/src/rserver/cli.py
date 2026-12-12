@@ -43,6 +43,7 @@ from rserver.workspace.queries import (
     similar_tags,
 )
 from rserver.workspace.rcon import RconError, reload_datapacks
+from rserver.workspace.tag_changes import add_to_tag, remove_from_tag
 
 
 class CliError(Exception):
@@ -159,7 +160,9 @@ def _validate_integrations(files: list[str]) -> int:
 
 
 def _cmd_tags(args: argparse.Namespace) -> int:
-    project = Project.open(args.server, world=args.world)
+    project = Project.open(
+        args.server, world=args.world, mc_version=getattr(args, "mc_version", None)
+    )
     index = project.tag_index
     for warning in index.warnings[:5]:
         print(f"Warning: {warning}", file=sys.stderr)
@@ -169,7 +172,58 @@ def _cmd_tags(args: argparse.Namespace) -> int:
         )
     if args.tags_command == "list":
         return _tags_list(args, project)
-    return _tags_show(args, project)
+    if args.tags_command == "show":
+        return _tags_show(args, project)
+    return _tags_edit(args, project)
+
+
+def _tags_edit(args: argparse.Namespace, project: Project) -> int:
+    adding = args.tags_command == "add"
+    edit = add_to_tag if adding else remove_from_tag
+    change = edit(
+        project, args.tag, args.members, args.pack, folder=args.kind, dry_run=args.dry_run
+    )
+    _warn_all(change.problems)
+    if change.pack_format_warning:
+        _warn(change.pack_format_warning)
+    print(f"Tag #{change.tag_id} ({change.folder}), pack {change.pack}")
+    if change.added:
+        print(f"  adding: {', '.join(change.added)}")
+    if change.removed:
+        print(f"  removing: {', '.join(change.removed)}")
+    if change.already_present:
+        print(f"  already in the tag: {', '.join(change.already_present)}")
+    if change.not_found:
+        print(f"  not in the tag: {', '.join(change.not_found)}")
+    for flat in change.flattened:
+        print(f"  #{flat} is replaced by its members, so that only the chosen ones are dropped")
+    if change.snapshot:
+        print(
+            '  Note: this writes the whole tag again with "replace": true, because mods or other '
+            "packs give these items. Items that mods add to the tag later will not be in it."
+        )
+    for warning in change.warnings:
+        hint = f". Did you mean {', '.join(warning.hints)}?" if warning.hints else ""
+        _warn(f"{warning.member}: {warning.message}{hint}")
+    for member, sources in change.not_effective.items():
+        where = ", ".join(sources)
+        if adding:
+            _warn(f"{member} would not be in the tag: {where or 'a later file'} replaces it")
+        else:
+            _warn(f"{member} is still in the tag: {where or 'a later file'} adds it again")
+    if change.unchanged:
+        print("Nothing to change.")
+        return 0
+    print("\n".join(change.diff))
+    if args.dry_run:
+        print("Dry run: nothing was written.")
+        return 0
+    for file in change.written:
+        print(f"  wrote {file}")
+    for file in change.deleted:
+        print(f"  deleted {file}")
+    _reload_or_hint(args, project.root)
+    return 0
 
 
 def _tags_list(args: argparse.Namespace, project: Project) -> int:
@@ -703,6 +757,20 @@ def _build_parser() -> argparse.ArgumentParser:
     tags_show.add_argument("tag", help="Tag ID, e.g. c:ingots/iron (a leading # is fine)")
     tags_show.add_argument("--sources", action="store_true", help="Name every source of a value")
     tags_show.add_argument("--limit", type=int, default=100, help="Show at most N values (0 = all)")
+    for verb, text in (
+        ("add", "Add items or #tags to a tag"),
+        ("remove", "Take items out of a tag"),
+    ):
+        tags_edit = tag_commands.add_parser(verb, help=text)
+        tags_edit.add_argument("server", help="Path to the server directory")
+        tags_edit.add_argument("tag", help="Tag ID, e.g. c:ingots/iron")
+        tags_edit.add_argument("members", nargs="+", help="Items (mod:item) or tags (#mod:tag)")
+        tags_edit.add_argument("--kind", default="items", help="items, blocks, fluids ...")
+        tags_edit.add_argument("--world", help="World folder (default: server.properties)")
+        tags_edit.add_argument("--pack", default="workbench", help="Datapack that gets the change")
+        tags_edit.add_argument("--mc-version", help="Overrides version detection")
+        tags_edit.add_argument("--dry-run", action="store_true", help="Show the change only")
+        _add_reload_options(tags_edit)
     for tag_parser in (tags_list, tags_show):
         tag_parser.add_argument("--kind", default="items", help="items, blocks, fluids ...")
         tag_parser.add_argument("--world", help="World folder (default: server.properties)")

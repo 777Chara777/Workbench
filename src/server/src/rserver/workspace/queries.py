@@ -13,7 +13,7 @@ from rserver.recipes.search import SearchHit, recipe_type, search_recipe, unwrap
 from rserver.sources.assets import ItemCatalog
 from rserver.sources.suggest import suggest_ids
 from rserver.sources.tags import ResolvedTag, canonical_folder
-from rserver.workspace.overlay import Disabled
+from rserver.workspace.overlay import Disabled, OverlayEntry, ResourceKey
 from rserver.workspace.project import PackSession, Project
 
 RecipeStatus = Literal["clean", "issues", "undescribed", "disabled"]
@@ -148,19 +148,22 @@ def collect_samples(project: Project, per_type: int = 2) -> list[Sample]:
 @dataclass(frozen=True, slots=True)
 class PackListing:
     name: str
-    rows: tuple[tuple[str, str], ...]  # (label, recipe ID); label is "disabled" or "custom"
+    rows: tuple[tuple[str, str], ...]  # (label, ID); label is "disabled", "custom" or "tag"
     problems: tuple[str, ...]
+
+
+def _pack_row(key: ResourceKey, entry: OverlayEntry) -> tuple[str, str]:
+    if key.kind == "tag":
+        return "tag", f"#{key.id} ({key.folder})"
+    return ("disabled" if isinstance(entry, Disabled) else "custom"), key.id
 
 
 def list_pack(project: Project, name: str) -> PackListing:
     """What a datapack disables and what it replaces."""
     session: PackSession = project.open_pack(name, must_exist=True)
     rows = sorted(
-        (
-            ("disabled" if isinstance(entry, Disabled) else "custom", key.id)
-            for key, entry in session.overlay.entries.items()
-        ),
-        key=lambda row: row[1],
+        (_pack_row(key, entry) for key, entry in session.overlay.entries.items()),
+        key=lambda row: row[1].removeprefix("#"),
     )
     return PackListing(name, tuple(rows), tuple(session.problems))
 
