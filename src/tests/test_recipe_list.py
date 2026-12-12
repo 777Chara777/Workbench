@@ -6,7 +6,6 @@ from typing import Any
 from protocol.envelope import Request
 from protocol.modpack import MODPACK_SCAN
 from protocol.recipes import RECIPE_LIST, RecipeListData
-
 from rserver.api.handler import ServerState, handle_request
 
 CLEAN: dict[str, Any] = {

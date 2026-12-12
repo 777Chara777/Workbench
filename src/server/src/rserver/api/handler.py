@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from pydantic import ValidationError
+
 from protocol.envelope import ProtocolError, Request, Response
 from protocol.modpack import (
     MODPACK_SCAN,
@@ -15,8 +17,6 @@ from protocol.modpack import (
 )
 from protocol.recipes import RECIPE_LIST, RecipeListData, RecipeListParams, RecipeSummary
 from protocol.version import PROTOCOL_VERSION
-from pydantic import ValidationError
-
 from rserver.workspace.project import Project, ProjectError
 from rserver.workspace.queries import RecipeEntry, build_recipe_index
 

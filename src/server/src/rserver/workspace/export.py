@@ -30,9 +30,16 @@ def disabled_recipe_json(style: DisableStyle) -> dict[str, Any]:
     return {}
 
 
-def recipe_file(pack_dir: Path, profile: VersionProfile, key: ResourceKey) -> Path:
+def resource_file(pack_dir: Path, profile: VersionProfile, key: ResourceKey) -> Path:
+    """Where a recipe or a tag is stored in a datapack, written the way this version does it."""
     namespace, _, path = key.id.partition(":")
+    if key.kind == "tag":
+        folder = profile.tag_folder(key.folder)
+        return pack_dir / "data" / namespace / "tags" / folder / f"{path}.json"
     return pack_dir / "data" / namespace / profile.recipe_dir / f"{path}.json"
+
+
+recipe_file = resource_file
 
 
 def export_overlay(
@@ -43,7 +50,7 @@ def export_overlay(
     written: list[Path] = []
     deleted: list[Path] = []
     for key in dict.fromkeys(change.key for change in overlay.history):
-        target = recipe_file(pack_dir, profile, key)
+        target = resource_file(pack_dir, profile, key)
         entry = overlay.entries.get(key)
         if entry is None:
             if target.is_file():

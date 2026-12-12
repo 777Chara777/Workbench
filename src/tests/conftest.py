@@ -24,8 +24,12 @@ class ModpackBuilder:
         namespace, _, path = recipe_id.partition(":")
         return f"data/{namespace}/{self.profile.recipe_dir}/{path}.json"
 
+    def tag_path(self, tag_id: str, folder: str = "items") -> str:
+        namespace, _, path = tag_id.partition(":")
+        return f"data/{namespace}/tags/{self.profile.tag_folder(folder)}/{path}.json"
+
     def add_mod(
-        self, mod_id: str, recipes: dict[str, Any], files: dict[str, str] | None = None
+        self, mod_id: str, recipes: dict[str, Any], files: dict[str, str | bytes] | None = None
     ) -> None:
         mods = self.root / "mods"
         mods.mkdir(parents=True, exist_ok=True)
@@ -36,13 +40,19 @@ class ModpackBuilder:
             for name, content in (files or {}).items():
                 jar.writestr(name, content)
 
-    def add_datapack(self, name: str, recipes: dict[str, Any]) -> Path:
+    def add_datapack(
+        self, name: str, recipes: dict[str, Any], tags: dict[str, Any] | None = None
+    ) -> Path:
         pack = self.root / "world" / "datapacks" / name
         pack.mkdir(parents=True, exist_ok=True)
         meta = {"pack": {"pack_format": self.profile.pack_format, "description": name}}
         (pack / "pack.mcmeta").write_text(json.dumps(meta), encoding="utf-8")
         for recipe_id, data in recipes.items():
             target = pack / self.recipe_path(recipe_id)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(json.dumps(data), encoding="utf-8")
+        for tag_id, data in (tags or {}).items():
+            target = pack / self.tag_path(tag_id)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(json.dumps(data), encoding="utf-8")
         return pack

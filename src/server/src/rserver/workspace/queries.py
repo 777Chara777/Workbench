@@ -11,7 +11,9 @@ from rserver.integrations.check import CheckReport, check_recipe, check_recipes
 from rserver.recipes.datapack_state import is_disabled
 from rserver.recipes.search import SearchHit, recipe_type, search_recipe, unwrap
 from rserver.sources.assets import ItemCatalog
-from rserver.workspace.overlay import Disabled
+from rserver.sources.suggest import suggest_ids
+from rserver.sources.tags import ResolvedTag, canonical_folder
+from rserver.workspace.overlay import Disabled, OverlayEntry, ResourceKey
 from rserver.workspace.project import PackSession, Project
 
 RecipeStatus = Literal["clean", "issues", "undescribed", "disabled"]
@@ -85,8 +87,8 @@ def _entry_for(project: Project, recipe_id: str, source: str, data: Any) -> Reci
 @dataclass
 class CheckOutcome:
     report: CheckReport
-    catalog: ItemCatalog | None
-    warnings: list[str]
+    catalog: ItemCatalog | None  # None when item IDs were not checked
+    warnings: list[str]  # things to tell the user before the report
 
 
 def check_project(
@@ -109,12 +111,14 @@ def check_project(
 
     catalog = project.catalog() if use_assets else None
     if catalog is not None and skip_namespaces:
+        # For namespaces whose items have no assets (custom mods, KubeJS) the check is blind.
         catalog = dataclasses.replace(
             catalog, namespaces=catalog.namespaces - frozenset(skip_namespaces)
         )
     if catalog is not None:
         warnings.extend(f"{w.path}: {w.message}" for w in catalog.warnings)
 
+    # A mod's recipe that a datapack overrides never takes effect, so it is not checked.
     effective = project.iter_recipes(include_shadowed=False)
     items = ((r.recipe_id, r.source, r.data) for r in effective)
     report = check_recipes(items, project.registry, only_type, catalog)
@@ -123,7 +127,7 @@ def check_project(
 
 @dataclass(frozen=True, slots=True)
 class Sample:
-    recipe_type: str
+    recipe_type: str  # "no_type" when the recipe has none
     recipe_id: str
     data: Any
 
@@ -144,18 +148,71 @@ def collect_samples(project: Project, per_type: int = 2) -> list[Sample]:
 @dataclass(frozen=True, slots=True)
 class PackListing:
     name: str
-    rows: tuple[tuple[str, str], ...]
+    rows: tuple[tuple[str, str], ...]  # (label, ID); label is "disabled", "custom" or "tag"
     problems: tuple[str, ...]
+
+
+def _pack_row(key: ResourceKey, entry: OverlayEntry) -> tuple[str, str]:
+    if key.kind == "tag":
+        return "tag", f"#{key.id} ({key.folder})"
+    return ("disabled" if isinstance(entry, Disabled) else "custom"), key.id
 
 
 def list_pack(project: Project, name: str) -> PackListing:
     """What a datapack disables and what it replaces."""
     session: PackSession = project.open_pack(name, must_exist=True)
     rows = sorted(
-        (
-            ("disabled" if isinstance(entry, Disabled) else "custom", key.id)
-            for key, entry in session.overlay.entries.items()
-        ),
-        key=lambda row: row[1],
+        (_pack_row(key, entry) for key, entry in session.overlay.entries.items()),
+        key=lambda row: row[1].removeprefix("#"),
     )
     return PackListing(name, tuple(rows), tuple(session.problems))
+
+
+@dataclass(frozen=True, slots=True)
+class TagSummary:
+    folder: str
+    tag_id: str
+    files: int  # how many files define it
+    values: int  # members after merging
+    problems: int  # missing required references and cycles
+
+
+def list_tags(
+    project: Project,
+    query: str | None = None,
+    *,
+    folder: str = "items",
+    namespace: str | None = None,
+    only_problems: bool = False,
+) -> list[TagSummary]:
+    """The tags of one kind, merged, filtered by part of the ID and by namespace."""
+    index = project.tag_index
+    folder = canonical_folder(folder)
+    needle = query.lower() if query else None
+    summaries: list[TagSummary] = []
+    for tag_id in index.tag_ids(folder):
+        if namespace is not None and tag_id.partition(":")[0] != namespace:
+            continue
+        if needle is not None and needle not in tag_id.lower():
+            continue
+        resolved = index.resolve(folder, tag_id)
+        if resolved is None:
+            continue
+        problems = len(resolved.missing) + len(resolved.cycles) + len(resolved.broken)
+        if only_problems and not problems:
+            continue
+        summaries.append(
+            TagSummary(folder, tag_id, len(resolved.files), len(resolved.values), problems)
+        )
+    return summaries
+
+
+def show_tag(project: Project, tag_id: str, *, folder: str = "items") -> ResolvedTag | None:
+    """One tag with all its files merged, or None when no file defines it."""
+    return project.tag_index.resolve(canonical_folder(folder), tag_id.removeprefix("#"))
+
+
+def similar_tags(project: Project, tag_id: str, *, folder: str = "items") -> list[str]:
+    """Tag IDs that look like ``tag_id``: for a hint when it does not exist."""
+    ids = project.tag_index.tag_ids(canonical_folder(folder))
+    return [hint.item_id for hint in suggest_ids(ids, tag_id.removeprefix("#"))]

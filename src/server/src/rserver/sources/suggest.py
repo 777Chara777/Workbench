@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -27,7 +28,12 @@ class Suggestion:
 
 
 def suggest_items(catalog: ItemCatalog, item_id: str, limit: int = 3) -> list[Suggestion]:
-    """Items that ``item_id`` may have been meant to be, most likely first.
+    """Items that ``item_id`` may have been meant to be, most likely first."""
+    return suggest_ids(catalog.items, item_id, limit)
+
+
+def suggest_ids(candidates: Iterable[str], item_id: str, limit: int = 3) -> list[Suggestion]:
+    """IDs from ``candidates`` that ``item_id`` may have been meant to be, most likely first.
 
     Typos in the same mod come first (fewest letters off, then alphabetical), then items with
     the same name in other mods. Names that are too short to guess are left alone.
@@ -38,7 +44,7 @@ def suggest_items(catalog: ItemCatalog, item_id: str, limit: int = 3) -> list[Su
     allowed = _allowed_distance(len(path))
     typos: list[Suggestion] = []
     elsewhere: list[Suggestion] = []
-    for candidate in catalog.items:
+    for candidate in candidates:
         candidate_namespace, _, candidate_path = candidate.partition(":")
         if candidate_namespace == namespace:
             distance = _distance(path, candidate_path, allowed)

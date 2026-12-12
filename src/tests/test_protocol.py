@@ -4,7 +4,6 @@ from pathlib import Path
 
 from protocol.envelope import Request, Response
 from protocol.modpack import MODPACK_SCAN, ModpackScanData
-
 from rserver.api.handler import handle_request
 
 
