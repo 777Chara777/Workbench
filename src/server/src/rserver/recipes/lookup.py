@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+from rserver.sources.archives import open_jar
 from rserver.sources.modpack import ModInfo, ModpackScanResult, RecipeFile
 
 
@@ -22,7 +23,7 @@ def find_jar_recipes(scan: ModpackScanResult, recipe_id: str) -> list[tuple[ModI
 
 
 def read_jar_recipe(modpack_path: str | Path, mod: ModInfo, recipe: RecipeFile) -> Any:
-    with zipfile.ZipFile(Path(modpack_path) / mod.jar_path) as archive:
+    with open_jar(Path(modpack_path), mod.jar_path) as archive:
         return json.loads(archive.read(recipe.archive_path).decode("utf-8-sig"))
 
 
@@ -38,7 +39,7 @@ def iter_jar_recipe_json(
         if not mod.recipes:
             continue
         try:
-            with zipfile.ZipFile(root / mod.jar_path) as archive:
+            with open_jar(root, mod.jar_path) as archive:
                 for recipe in mod.recipes:
                     if wanted is not None and not wanted(recipe.recipe_id):
                         continue
@@ -47,5 +48,5 @@ def iter_jar_recipe_json(
                     except (KeyError, OSError, ValueError, RuntimeError):
                         continue
                     yield mod, recipe, data
-        except (OSError, zipfile.BadZipFile):
+        except (OSError, KeyError, zipfile.BadZipFile):
             continue

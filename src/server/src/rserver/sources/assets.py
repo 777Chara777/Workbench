@@ -19,6 +19,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from rserver.sources.archives import open_jar
 from rserver.sources.modpack import ModpackScanResult, ScanWarning
 
 DEFAULT_LANG = "en_us"
@@ -27,7 +28,7 @@ _NAME = r"[a-z0-9_-]+"
 _MODEL = re.compile(rf"^assets/({_NAME})/models/item/({_NAME})\.json$")
 _TEXTURE = re.compile(rf"^assets/({_NAME})/textures/item/({_NAME})\.png$")
 _LANG_FILE = re.compile(rf"^assets/({_NAME})/lang/([a-z0-9_]+)\.json$")
-# "item.create.cogwheel" is a name. "item.create.cogwheel.tooltip" is a tooltip not an item
+# "item.create.cogwheel" is a name. "item.create.cogwheel.tooltip" is a tooltip, not an item.
 _LANG_KEY = re.compile(rf"^(item|block)\.({_NAME})\.({_NAME})$")
 
 
@@ -96,9 +97,9 @@ def scan_assets(scan: ModpackScanResult, lang: str = DEFAULT_LANG) -> ItemCatalo
     warnings: list[ScanWarning] = []
     for mod in scan.mods:
         try:
-            with zipfile.ZipFile(root / mod.jar_path) as archive:
+            with open_jar(root, mod.jar_path) as archive:
                 _read_jar(archive, mod.jar_path, lang, drafts, textures, warnings)
-        except (OSError, zipfile.BadZipFile):
+        except (OSError, KeyError, zipfile.BadZipFile):
             continue
     items: dict[str, ItemEntry] = {}
     for item_id, draft in drafts.items():

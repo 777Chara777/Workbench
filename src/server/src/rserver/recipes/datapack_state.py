@@ -44,13 +44,20 @@ def read_pack_json(server_root: Path, pack: DatapackInfo, inner_path: str) -> An
 
 
 def classify_pack_recipes(
-    server_root: str | Path, packs: DatapackScanResult, base_ids: set[str]
+    server_root: str | Path,
+    packs: DatapackScanResult,
+    base_ids: set[str],
+    vanilla_known: bool = False,
 ) -> list[PackRecipe]:
     """Classify every recipe file. ``base_ids`` are the recipe IDs found in mod JARs."""
     root = Path(server_root)
-    namespaces = {"minecraft"} | {recipe_id.partition(":")[0] for recipe_id in base_ids}
+    namespaces = {recipe_id.partition(":")[0] for recipe_id in base_ids}
+    if not vanilla_known:
+        namespaces.add("minecraft")
     return [
-        _classify_one(root, pack, recipe.recipe_id, recipe.archive_path, base_ids, namespaces)
+        _classify_one(
+            root, pack, recipe.recipe_id, recipe.archive_path, base_ids, namespaces, vanilla_known
+        )
         for pack in packs.datapacks
         for recipe in pack.recipes
     ]
@@ -75,16 +82,20 @@ def _classify_one(
     inner_path: str,
     base_ids: set[str],
     namespaces: set[str],
+    vanilla_known: bool,
 ) -> PackRecipe:
     try:
         data = read_pack_json(root, pack, inner_path)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
         return PackRecipe(recipe_id, pack.name, inner_path, "invalid", error=str(exc))
+    if not isinstance(data, dict):
+        error = "Recipe JSON must be an object"
+        return PackRecipe(recipe_id, pack.name, inner_path, "invalid", error=error)
+
     namespace = recipe_id.partition(":")[0]
     disabled = is_disabled(data)
     kind: PackRecipeKind
-
-    if recipe_id in base_ids or namespace == "minecraft":
+    if recipe_id in base_ids or (namespace == "minecraft" and not vanilla_known):
         kind = "disabled" if disabled else "override"
     elif namespace in namespaces:
         kind = "stale" if disabled else "added"

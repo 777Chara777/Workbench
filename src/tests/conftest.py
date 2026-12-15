@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import socket
 import struct
@@ -27,6 +28,46 @@ class ModpackBuilder:
     def tag_path(self, tag_id: str, folder: str = "items") -> str:
         namespace, _, path = tag_id.partition(":")
         return f"data/{namespace}/tags/{self.profile.tag_folder(folder)}/{path}.json"
+
+    def add_vanilla(
+        self,
+        *,
+        recipes: dict[str, Any] | None = None,
+        tags: dict[str, Any] | None = None,
+        items: tuple[str, ...] = ("stick", "iron_ingot", "stone"),
+        version: str = "1.20.1",
+        bundled: bool = True,
+        name: str = "server.jar",
+    ) -> Path:
+        """Write a Minecraft server jar: the way 1.18+ ships it (bundled) or as one plain jar."""
+        files: dict[str, str] = {
+            "version.json": json.dumps({"id": version}),
+            "data/minecraft/advancements/story/root.json": "{}",
+        }
+        for recipe_id, data in (recipes or {}).items():
+            files[self.recipe_path(recipe_id)] = json.dumps(data)
+        for tag_id, data in (tags or {}).items():
+            files[self.tag_path(tag_id)] = json.dumps(data)
+        lang = {f"item.minecraft.{item}": item.replace("_", " ").title() for item in items}
+        files["assets/minecraft/lang/en_us.json"] = json.dumps(lang)
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as inner:
+            for path, content in files.items():
+                inner.writestr(path, content)
+        target = self.root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(target, "w") as jar:
+            if bundled:
+                inner_path = f"META-INF/versions/{version}/server-{version}.jar"
+                jar.writestr(
+                    "META-INF/versions.list", f"abc123\t{version}\t{version}/server-{version}.jar\n"
+                )
+                jar.writestr(inner_path, buffer.getvalue())
+                jar.writestr("net/minecraft/bundler/Main.class", b"")
+            else:
+                for path, content in files.items():
+                    jar.writestr(path, content)
+        return target
 
     def add_mod(
         self, mod_id: str, recipes: dict[str, Any], files: dict[str, str | bytes] | None = None

@@ -6,6 +6,8 @@ the protocol and later the window can all use it.
 
 from __future__ import annotations
 
+import dataclasses
+import os
 import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -21,6 +23,7 @@ from rserver.sources.assets import DEFAULT_LANG, ItemCatalog, scan_assets
 from rserver.sources.datapack import DatapackInfo, DatapackScanResult, scan_datapacks
 from rserver.sources.modpack import ModpackScanError, ModpackScanResult, scan_modpack
 from rserver.sources.tags import TagIndex, scan_tags
+from rserver.sources.vanilla import VanillaJar, find_vanilla
 from rserver.versions import PROFILES, VersionProfile
 from rserver.workspace.detect import detect_loader, detect_minecraft_version, find_world_name
 from rserver.workspace.loader import load_overlay
@@ -68,11 +71,13 @@ class Project:
         world: str | None = None,
         mc_version: str | None = None,
         registry: IntegrationRegistry | None = None,
+        vanilla_jar: str | Path | None = None,
     ) -> None:
         self.root = Path(root)
         self._world = world
         self._mc_version = mc_version
         self._registry = registry
+        self._vanilla_jar = vanilla_jar or os.environ.get("WORKBENCH_VANILLA_JAR") or None
         self._catalogs: dict[str, ItemCatalog] = {}
 
     @classmethod
@@ -89,11 +94,20 @@ class Project:
         return self._world or find_world_name(self.root)
 
     @cached_property
+    def vanilla(self) -> VanillaJar | None:
+        """The Minecraft server JAR, when it can be found (see ``WORKBENCH_VANILLA_JAR``)."""
+        return find_vanilla(self.root, self._vanilla_jar)
+
+    @cached_property
     def scan(self) -> ModpackScanResult:
+        """The mods, with the game itself in front of them when its server JAR was found."""
         try:
-            return scan_modpack(self.root)
+            scanned = scan_modpack(self.root)
         except ModpackScanError as exc:
             raise ProjectError(str(exc)) from exc
+        if self.vanilla is None:
+            return scanned
+        return dataclasses.replace(scanned, mods=(self.vanilla.mod, *scanned.mods))
 
     @cached_property
     def datapacks(self) -> DatapackScanResult:
@@ -141,7 +155,21 @@ class Project:
 
     @property
     def minecraft_version(self) -> str | None:
-        return self._mc_version or detect_minecraft_version(self.root)
+        if self._mc_version:
+            return self._mc_version
+        logged = detect_minecraft_version(self.root)
+        if logged:
+            return logged
+        return self.vanilla.version if self.vanilla else None
+
+    @property
+    def version_source(self) -> str:
+        """Where ``minecraft_version`` comes from, for a person who wonders."""
+        if self._mc_version:
+            return "given"
+        if detect_minecraft_version(self.root):
+            return "logs/latest.log"
+        return "the server jar" if self.vanilla and self.vanilla.version else "unknown"
 
     @property
     def profile(self) -> VersionProfile:
@@ -193,7 +221,9 @@ class Project:
 
     def classify_datapacks(self) -> list[PackRecipe]:
         """What every recipe file in the datapacks does to the recipes below it."""
-        return classify_pack_recipes(self.root, self.datapacks, self.base_ids)
+        return classify_pack_recipes(
+            self.root, self.datapacks, self.base_ids, vanilla_known=self.vanilla is not None
+        )
 
     # --- recipes ---------------------------------------------------------------------------
 

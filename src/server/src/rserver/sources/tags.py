@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from rserver.sources.archives import open_jar
 from rserver.sources.datapack import DatapackInfo
 from rserver.sources.modpack import ModInfo
 
@@ -150,6 +151,7 @@ class TagIndex:
         self._files: dict[tuple[str, str], list[TagFile]] = {}
         self._resolved: dict[tuple[str, str], ResolvedTag] = {}
         self.warnings: list[str] = []  # files that could not be read
+        self.vanilla_scanned = False  # False: tags of the game are assumed to exist
 
     def add(self, file: TagFile) -> None:
         self._files.setdefault((file.folder, file.tag_id), []).append(file)
@@ -193,6 +195,7 @@ class TagIndex:
         It answers "what would this tag be if I wrote this file?" without writing anything.
         """
         copy = TagIndex()
+        copy.vanilla_scanned = self.vanilla_scanned
         copy._files = {key: list(files) for key, files in self._files.items()}
         key = (folder, tag_id)
         kept = [f for f in copy._files.get(key, []) if f.source != source]
@@ -237,8 +240,9 @@ class TagIndex:
                     continue
                 inner = self._resolve(folder, entry.value, (*stack, key))
                 if inner is None:
-                    # Vanilla tags live in the server jar, which is not scanned.
-                    if entry.required and not entry.value.startswith("minecraft:"):
+                    # Tags of the game live in the server jar: assumed to exist unless it was read.
+                    assumed = entry.value.startswith("minecraft:") and not self.vanilla_scanned
+                    if entry.required and not assumed:
                         missing.append(entry.value)
                     continue
                 if entry.required and (inner.missing or inner.cycles or inner.broken):
@@ -292,13 +296,15 @@ def pack_tag_files(root: Path, pack: DatapackInfo) -> list[PackTagFile]:
 def scan_tags(root: Path, mods: Iterable[ModInfo], packs: Iterable[DatapackInfo]) -> TagIndex:
     """Read the tag files of every mod JAR (and the JARs inside them) and every datapack."""
     index = TagIndex()
+    mods = list(mods)
+    index.vanilla_scanned = any(mod.loader == "vanilla" for mod in mods)
     layer = 0
     for mod in mods:
         layer += 1
         try:
-            with zipfile.ZipFile(root / mod.jar_path) as archive:
+            with open_jar(root, mod.jar_path) as archive:
                 _scan_archive(archive, mod.jar_path, index, layer, 0)
-        except (OSError, zipfile.BadZipFile) as exc:
+        except (OSError, KeyError, zipfile.BadZipFile) as exc:
             index.warnings.append(f"{mod.jar_path}: {exc}")
     for pack in packs:
         layer += 1
