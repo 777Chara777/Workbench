@@ -103,6 +103,104 @@
         {"path": "base", "kind": "stack", "role": "input", "label": "Base", "accepts": ["item", "tag"], "required": true},
         {"path": "addition", "kind": "stack", "role": "input", "label": "Addition", "accepts": ["item", "tag"], "required": true}
       ]
+    },
+    "minecraft:crafting_special_armordye": {
+      "label": "Special crafting (armordye)",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
+    },
+    "minecraft:crafting_special_bannerduplicate": {
+      "label": "Special crafting (bannerduplicate)",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
+    },
+    "minecraft:crafting_special_bookcloning": {
+      "label": "Special crafting (bookcloning)",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
+    },
+    "minecraft:crafting_special_firework_rocket": {
+      "label": "Special crafting (firework_rocket)",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
+    },
+    "minecraft:crafting_special_firework_star": {
+      "label": "Special crafting (firework_star)",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
+    },
+    "minecraft:crafting_special_firework_star_fade": {
+      "label": "Special crafting (firework_star_fade)",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
+    },
+    "minecraft:crafting_special_mapcloning": {
+      "label": "Special crafting (mapcloning)",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
+    },
+    "minecraft:crafting_special_mapextending": {
+      "label": "Special crafting (mapextending)",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
+    },
+    "minecraft:crafting_special_repairitem": {
+      "label": "Special crafting (repairitem)",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
+    },
+    "minecraft:crafting_special_shielddecoration": {
+      "label": "Special crafting (shielddecoration)",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
+    },
+    "minecraft:crafting_special_shulkerboxcoloring": {
+      "label": "Special crafting (shulkerboxcoloring)",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
+    },
+    "minecraft:crafting_special_tippedarrow": {
+      "label": "Special crafting (tippedarrow)",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
+    },
+    "minecraft:crafting_special_suspiciousstew": {
+      "label": "Special crafting (suspiciousstew)",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
+    },
+    "minecraft:crafting_decorated_pot": {
+      "label": "Decorated pot",
+      "notes": "Written from the Minecraft 1.20.1 recipe format: these recipes only name their type and category.",
+      "fields": [
+        {"path": "category", "kind": "enum", "label": "Category", "values": ["building", "redstone", "equipment", "misc"]}
+      ]
     }
   }
 }

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from rserver.sources.archives import BUNDLED_SERVER, bundled_server_path, open_jar
 from rserver.sources.modpack import ModInfo, RecipeFile, recipe_from_path
+from rserver.sources.tags import tag_location
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,3 +120,51 @@ def _version(server: zipfile.ZipFile) -> str | None:
         return None
     name = data.get("id") or data.get("name") if isinstance(data, dict) else None
     return name if isinstance(name, str) else None
+
+
+def vanilla_item_ids(root: Path, vanilla: VanillaJar) -> set[str]:
+    """Item IDs that the game's own recipes and item tags mention.
+
+    The language file gives a name to almost every item, but not to all: the smithing templates
+    share one name, for instance. Anything the game's own data uses certainly exists.
+    """
+    found: set[str] = set()
+    try:
+        with open_jar(root, vanilla.mod.jar_path) as server:
+            for name in server.namelist():
+                located = tag_location(name)
+                is_recipe = recipe_from_path(name) is not None
+                if not is_recipe and not (located and located[1] == "items"):
+                    continue
+                try:
+                    data = json.loads(server.read(name).decode("utf-8-sig"))
+                except (OSError, ValueError, KeyError):
+                    continue
+                if is_recipe:
+                    _recipe_ids(data, found)
+                else:
+                    _tag_ids(data, found)
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return found
+    return {item if ":" in item else f"minecraft:{item}" for item in found}
+
+
+def _recipe_ids(node: object, found: set[str]) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in ("item", "result") and isinstance(value, str):
+                found.add(value)
+            elif key == "result" and isinstance(value, dict) and isinstance(value.get("id"), str):
+                found.add(value["id"])
+            _recipe_ids(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            _recipe_ids(value, found)
+
+
+def _tag_ids(data: object, found: set[str]) -> None:
+    values = data.get("values") if isinstance(data, dict) else None
+    for entry in values if isinstance(values, list) else []:
+        text = entry.get("id") if isinstance(entry, dict) else entry
+        if isinstance(text, str) and not text.startswith("#"):
+            found.add(text)

@@ -33,7 +33,7 @@ from rserver.workspace.changes import (
     edit_recipe,
     restore_recipes,
 )
-from rserver.workspace.project import Project, ProjectError
+from rserver.workspace.project import Project, ProjectError, read_known_items
 from rserver.workspace.queries import (
     check_project,
     collect_samples,
@@ -330,6 +330,10 @@ def _cmd_info(args: argparse.Namespace) -> int:
     print(f"Descriptions: {len(registry.integrations)} integrations, {types} recipe types")
     for origin, folder in project.integration_folders:
         print(f"              {origin}: {folder}  ({'found' if folder.is_dir() else 'missing'})")
+    listed, wildcards = read_known_items(project.known_items_file)
+    if listed or wildcards:
+        entries = len(listed) + len(wildcards)
+        print(f"Known items:  {project.known_items_file} ({entries} entries)")
     if args.full:
         index = project.tag_index
         catalog = project.catalog()

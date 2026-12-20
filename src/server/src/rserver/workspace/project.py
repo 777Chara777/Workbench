@@ -19,11 +19,11 @@ from rserver.integrations.loader import RegistryLoad, load_registry, user_integr
 from rserver.integrations.registry import IntegrationRegistry
 from rserver.recipes.datapack_state import PackRecipe, classify_pack_recipes, read_pack_json
 from rserver.recipes.lookup import find_jar_recipes, iter_jar_recipe_json, read_jar_recipe
-from rserver.sources.assets import DEFAULT_LANG, ItemCatalog, scan_assets
+from rserver.sources.assets import DEFAULT_LANG, ItemCatalog, ItemEntry, scan_assets
 from rserver.sources.datapack import DatapackInfo, DatapackScanResult, scan_datapacks
 from rserver.sources.modpack import ModpackScanError, ModpackScanResult, scan_modpack
 from rserver.sources.tags import TagIndex, scan_tags
-from rserver.sources.vanilla import VanillaJar, find_vanilla
+from rserver.sources.vanilla import VanillaJar, find_vanilla, vanilla_item_ids
 from rserver.versions import PROFILES, VersionProfile
 from rserver.workspace.detect import detect_loader, detect_minecraft_version, find_world_name
 from rserver.workspace.loader import load_overlay
@@ -141,10 +141,33 @@ class Project:
         """Every tag of the mods and the datapacks. Reading them all takes a moment, once."""
         return scan_tags(self.root, self.scan.mods, self.datapacks.datapacks)
 
+    @property
+    def known_items_file(self) -> Path:
+        """Items you say exist although no assets show it (``workbench/known_items.txt``)."""
+        return self.root / "workbench" / "known_items.txt"
+
     def catalog(self, lang: str = DEFAULT_LANG) -> ItemCatalog:
+        """The items that exist: from assets, from the game's own data and from your list."""
         if lang not in self._catalogs:
-            self._catalogs[lang] = scan_assets(self.scan, lang)
+            self._catalogs[lang] = self._extend_catalog(scan_assets(self.scan, lang))
         return self._catalogs[lang]
+
+    def _extend_catalog(self, catalog: ItemCatalog) -> ItemCatalog:
+        items = dict(catalog.items)
+        namespaces = set(catalog.namespaces)
+        if self.vanilla is not None:
+            source = self.vanilla.mod.jar_path
+            for item_id in vanilla_item_ids(self.root, self.vanilla):
+                if item_id not in items:
+                    items[item_id] = ItemEntry(item_id, None, source, ("vanilla_data",), None)
+                namespaces.add(item_id.partition(":")[0])
+        listed, wildcards = read_known_items(self.known_items_file)
+        for item_id in listed:
+            if item_id not in items:
+                path = str(self.known_items_file)
+                items[item_id] = ItemEntry(item_id, None, path, ("known_items",), None)
+        namespaces -= wildcards
+        return dataclasses.replace(catalog, items=items, namespaces=frozenset(namespaces))
 
     def refresh(self) -> None:
         """Forget what was read from the datapacks. Call it after files were written."""
@@ -295,3 +318,22 @@ def pack_format_warning(session: PackSession, profile: VersionProfile) -> str | 
             f"Minecraft {profile.name} expects {profile.pack_format}"
         )
     return None
+
+
+def read_known_items(path: Path) -> tuple[list[str], set[str]]:
+    """Read item IDs, one per line. ``mod:*`` is a whole namespace; ``#`` starts a note."""
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return [], set()
+    items: list[str] = []
+    wildcards: set[str] = set()
+    for line in text.splitlines():
+        entry = line.partition("#")[0].strip()
+        if not entry:
+            continue
+        if entry.endswith(":*"):
+            wildcards.add(entry[:-2])
+        else:
+            items.append(entry if ":" in entry else f"minecraft:{entry}")
+    return items, wildcards

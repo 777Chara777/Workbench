@@ -280,7 +280,7 @@ def test_info_can_count_tags_and_items(modpack, monkeypatch, capsys) -> None:
     out = _info(monkeypatch, capsys, modpack, "--full")
 
     assert "Tags:         1 item tags" in out
-    assert "Items:        3 known" in out
+    assert "Items:        4 known" in out
 
 
 def test_the_vanilla_jar_option_is_accepted_before_the_command(
@@ -294,3 +294,107 @@ def test_the_vanilla_jar_option_is_accepted_before_the_command(
     assert main() == 0
 
     assert "elsewhere" in capsys.readouterr().out
+
+
+def _pressing(item: str) -> dict[str, Any]:
+    return {
+        "type": "create:pressing",
+        "ingredients": [{"item": item}],
+        "results": [{"item": "minecraft:stone"}],
+    }
+
+
+def test_items_that_only_the_games_data_mentions_still_exist(modpack) -> None:
+    template = "minecraft:coast_armor_trim_smithing_template"
+    modpack.add_mod("create", {"create:pressing/a": _pressing(template)})
+    modpack.add_vanilla(
+        recipes={
+            "minecraft:trim_template": {"result": {"item": template}},
+            "minecraft:upgrade": {
+                "type": "minecraft:smithing_transform",
+                "template": {"item": "minecraft:netherite_upgrade_smithing_template"},
+            },
+            "minecraft:new_style": {"result": {"id": "minecraft:from_new_result"}},
+        },
+        tags={
+            "minecraft:things": {
+                "values": [
+                    "minecraft:from_tag",
+                    "#minecraft:other",
+                    {"id": "minecraft:optional", "required": False},
+                ]
+            }
+        },
+    )
+    project = Project.open(modpack.root, mc_version=modpack.profile.name)
+
+    catalog = project.catalog()
+
+    for item in (
+        template,
+        "minecraft:netherite_upgrade_smithing_template",
+        "minecraft:from_new_result",
+        "minecraft:from_tag",
+        "minecraft:optional",
+    ):
+        assert not catalog.is_unknown(item), item
+    assert catalog.is_unknown("minecraft:stik")
+    assert check_project(project).report.unknown_ids == {}
+
+
+def test_a_list_of_known_items_silences_custom_items(modpack) -> None:
+    modpack.add_mod(
+        "create",
+        {
+            "create:pressing/a": _pressing("funnymod:plastic"),
+            "create:pressing/b": _pressing("other:thing"),
+        },
+        files={
+            "assets/funnymod/lang/en_us.json": json.dumps({"item.funnymod.known": "Known"}),
+            "assets/other/lang/en_us.json": json.dumps({"item.other.known": "Known"}),
+        },
+    )
+    folder = modpack.root / "workbench"
+    folder.mkdir()
+    project = Project.open(modpack.root, mc_version=modpack.profile.name)
+    assert set(check_project(project).report.unknown_ids) == {"funnymod:plastic", "other:thing"}
+
+    (folder / "known_items.txt").write_text(
+        "# items made by scripts\nfunnymod:plastic  # one item\n\nother:*\n", encoding="utf-8"
+    )
+    project = Project.open(modpack.root, mc_version=modpack.profile.name)
+
+    assert check_project(project).report.unknown_ids == {}
+    catalog = project.catalog()
+    assert not catalog.is_unknown("funnymod:plastic")
+    assert catalog.is_unknown("funnymod:other")
+
+
+def test_info_mentions_the_list_of_known_items(modpack, monkeypatch, capsys) -> None:
+    modpack.add_mod("create", {})
+    (modpack.root / "workbench").mkdir()
+    (modpack.root / "workbench" / "known_items.txt").write_text("a:b\nc:*\n", encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["server", "info", str(modpack.root), "--mc-version", "1.20.1"])
+
+    assert main() == 0
+
+    out = capsys.readouterr().out
+    assert "Known items:" in out and "(2 entries)" in out
+
+
+def test_the_special_recipes_of_the_game_are_described(modpack) -> None:
+    modpack.add_mod("create", {})
+    modpack.add_vanilla(
+        recipes={
+            "minecraft:armordye": {
+                "type": "minecraft:crafting_special_armordye",
+                "category": "equipment",
+            },
+            "minecraft:pot": {"type": "minecraft:crafting_decorated_pot", "category": "misc"},
+        }
+    )
+    project = Project.open(modpack.root, mc_version=modpack.profile.name)
+
+    statuses = {e.recipe_id: e.status for e in build_recipe_index(project)}
+
+    assert statuses == {"minecraft:armordye": "clean", "minecraft:pot": "clean"}
