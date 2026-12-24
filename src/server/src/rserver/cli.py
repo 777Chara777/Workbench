@@ -500,6 +500,24 @@ def _print_unknown_ids(report: CheckReport, catalog: ItemCatalog, top: int) -> N
         print(f"  ... and {len(rows) - top} more (see --top)")
 
 
+def _print_bad_tags(project: Project, report: CheckReport, top: int) -> None:
+    rows = sorted(report.bad_tags.items(), key=lambda row: (-len(row[1]), row[0].tag_id))
+    print("\nTags that recipes need but cannot use:")
+    for tag, recipes in rows[:top]:
+        shown = ", ".join(recipes[:3]) + (
+            f" and {len(recipes) - 3} more" if len(recipes) > 3 else ""
+        )
+        noun = "recipe" if len(recipes) == 1 else "recipes"
+        kind = "" if tag.folder == "items" else f" [{tag.folder}]"
+        print(f"  #{tag.tag_id}{kind}: {tag.reason}  ({len(recipes)} {noun}: {shown})")
+        if not project.tag_index.has(tag.folder, tag.tag_id):
+            hints = similar_tags(project, tag.tag_id, folder=tag.folder)
+            if hints:
+                print(f"      did you mean {', '.join(hints)}?")
+    if len(rows) > top:
+        print(f"  ... and {len(rows) - top} more (see --top)")
+
+
 def _cmd_check(args: argparse.Namespace) -> int:
     project = _open_project(args.server, world=args.world, mc_version=args.mc_version)
     _warn_integrations(project)
@@ -538,6 +556,10 @@ def _cmd_check(args: argparse.Namespace) -> int:
             print(f"  {count:5}  {type_id}")
     if catalog is not None and report.unknown_ids:
         _print_unknown_ids(report, catalog, args.top)
+    if report.bad_tags:
+        _print_bad_tags(project, report, args.top)
+    if report.guarded:
+        print(f"\nRecipes with load conditions, tag problems not reported: {report.guarded}")
     if args.fix and catalog is not None:
         _fix_item_ids(args, project, report, catalog)
     if report.disabled:

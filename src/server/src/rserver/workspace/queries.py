@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from rserver.integrations.check import CheckReport, check_recipe, check_recipes
+from rserver.integrations.tag_check import TagChecker
 from rserver.recipes.datapack_state import is_disabled
 from rserver.recipes.search import SearchHit, recipe_type, search_recipe, unwrap
 from rserver.sources.assets import ItemCatalog
@@ -121,7 +122,9 @@ def check_project(
     # A mod's recipe that a datapack overrides never takes effect, so it is not checked.
     effective = project.iter_recipes(include_shadowed=False)
     items = ((r.recipe_id, r.source, r.data) for r in effective)
-    report = check_recipes(items, project.registry, only_type, catalog)
+    tags = TagChecker(project.tag_index)
+    report = check_recipes(items, project.registry, only_type, catalog, tags)
+    warnings.extend(project.tag_index.warnings)
     return CheckOutcome(report, catalog, warnings)
 
 

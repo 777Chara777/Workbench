@@ -15,11 +15,12 @@ from typing import Any, Literal
 
 from rserver.integrations.model import ID_KEYS, FieldSpec, RecipeTypeSpec
 from rserver.integrations.registry import IntegrationRegistry
+from rserver.integrations.tag_check import TAG_KEYS, TagChecker
 from rserver.recipes.datapack_state import is_disabled
 from rserver.recipes.search import unwrap
 from rserver.sources.assets import ItemCatalog
 
-IssueKind = Literal["invalid", "undeclared", "unknown_id"]
+IssueKind = Literal["invalid", "undeclared", "unknown_id", "bad_tag"]
 
 _RESOURCE_ID = re.compile(r"^([a-z0-9_.-]+:)?[a-z0-9_./-]+$")
 _CUSTOM_TYPE_KEYS = ("fabric:type", "forge:type", "neoforge:type")
@@ -43,6 +44,7 @@ def check_recipe(
     data: dict[str, Any],
     registry: IntegrationRegistry,
     catalog: ItemCatalog | None = None,
+    tags: TagChecker | None = None,
 ) -> list[Issue]:
     """Problems in one recipe. With a ``catalog``, item IDs are checked against the mod assets."""
     issues: list[Issue] = []
@@ -52,7 +54,7 @@ def check_recipe(
             issues.append(Issue("undeclared", key, "field is not described by the integration"))
     for field_spec in spec.fields:
         if field_spec.path in data:
-            _check_value(field_spec, data[field_spec.path], data, registry, issues, catalog)
+            _check_value(field_spec, data[field_spec.path], data, registry, issues, catalog, tags)
         elif field_spec.required:
             issues.append(Issue("invalid", field_spec.path, "required field is missing"))
     return issues
@@ -65,6 +67,7 @@ def _check_value(
     registry: IntegrationRegistry,
     issues: list[Issue],
     catalog: ItemCatalog | None,
+    tags: TagChecker | None,
 ) -> None:
     path = spec.path
     match spec.kind:
@@ -74,9 +77,9 @@ def _check_value(
                 return
             _check_count(spec, len(value), issues)
             for index, entry in enumerate(value):
-                _check_stack(spec, entry, f"{path}.{index}", issues, catalog)
+                _check_stack(spec, entry, f"{path}.{index}", issues, catalog, tags)
         case "stack":
-            _check_stack(spec, value, path, issues, catalog)
+            _check_stack(spec, value, path, issues, catalog, tags)
         case "item_id":
             _check_item_id(value, path, issues, catalog)
         case "keyed_stacks":
@@ -86,7 +89,7 @@ def _check_value(
             for symbol, entry in value.items():
                 if len(str(symbol)) != 1:
                     issues.append(Issue("invalid", path, "symbols must be one character", symbol))
-                _check_stack(spec, entry, f"{path}.*", issues, catalog)
+                _check_stack(spec, entry, f"{path}.*", issues, catalog, tags)
         case "integer" | "number":
             _check_number(spec, value, path, issues, integer=spec.kind == "integer")
         case "boolean":
@@ -102,7 +105,7 @@ def _check_value(
         case "pattern":
             _check_pattern(spec, value, root, issues)
         case "steps":
-            _check_steps(spec, value, registry, issues, catalog)
+            _check_steps(spec, value, registry, issues, catalog, tags)
 
 
 def _check_count(spec: FieldSpec, count: int, issues: list[Issue]) -> None:
@@ -118,21 +121,38 @@ def _check_stack(
     path: str,
     issues: list[Issue],
     catalog: ItemCatalog | None = None,
+    tags: TagChecker | None = None,
     *,
     alternatives_ok: bool = True,
 ) -> None:
     if isinstance(entry, list) and spec.role == "input" and alternatives_ok:
         if not entry:
             issues.append(Issue("invalid", path, "a list of alternatives cannot be empty"))
+        tag_issues: list[Issue] = []
+        usable = False
         for index, alternative in enumerate(entry):
+            found: list[Issue] = []
             _check_stack(
-                spec, alternative, f"{path}.{index}", issues, catalog, alternatives_ok=False
+                spec,
+                alternative,
+                f"{path}.{index}",
+                found,
+                catalog,
+                tags,
+                alternatives_ok=False,
             )
+            bad = [issue for issue in found if issue.kind == "bad_tag"]
+            usable = usable or not bad
+            tag_issues.extend(bad)
+            issues.extend(issue for issue in found if issue.kind != "bad_tag")
+        if not usable:
+            issues.extend(tag_issues)
         return
     if not isinstance(entry, dict):
         issues.append(Issue("invalid", path, "must be an object", repr(entry)))
         return
     if any(key in entry for key in _CUSTOM_TYPE_KEYS):
+        # Made by a loader API: not looked into, written back as it is.
         if spec.role != "input":
             issues.append(Issue("invalid", path, "a custom ingredient is only valid as an input"))
         return
@@ -164,6 +184,18 @@ def _check_stack(
                     entry["item"],
                 )
             )
+        folder = TAG_KEYS.get(id_key)
+        tag_id = entry[id_key]
+        if (
+            folder is not None
+            and tags is not None
+            and spec.role == "input"
+            and isinstance(tag_id, str)
+            and _RESOURCE_ID.match(tag_id)
+        ):
+            problem = tags.problem(folder, tag_id)
+            if problem:
+                issues.append(Issue("bad_tag", f"{path}.{id_key}", problem, f"#{tag_id}"))
         if id_key in ("fluid", "fluidTag") and "amount" not in entry:
             issues.append(Issue("invalid", path, "a fluid needs an amount"))
 
@@ -251,6 +283,7 @@ def _check_steps(
     registry: IntegrationRegistry,
     issues: list[Issue],
     catalog: ItemCatalog | None,
+    tags: TagChecker | None,
 ) -> None:
     if not isinstance(value, list):
         issues.append(Issue("invalid", spec.path, "must be a list", repr(value)))
@@ -274,7 +307,7 @@ def _check_steps(
                 Issue("undeclared", step_path, "step type has no description", str(step_type))
             )
             continue
-        for issue in check_recipe(step_spec, step, registry, catalog):
+        for issue in check_recipe(step_spec, step, registry, catalog, tags):
             issues.append(
                 Issue(issue.kind, f"{step_path}.{issue.path}", issue.message, issue.detail)
             )
@@ -291,10 +324,17 @@ class ItemUse:
     wrapped: bool
 
 
+@dataclass(frozen=True, slots=True)
+class BadTag:
+    folder: str  # "items" or "fluids"
+    tag_id: str
+    reason: str
+
+
 @dataclass
 class ProblemGroup:
     count: int = 0
-    examples: list[tuple[str, str]] = field(default_factory=list)
+    examples: list[tuple[str, str]] = field(default_factory=list)  # (recipe ID, detail)
 
 
 @dataclass
@@ -312,6 +352,8 @@ class CheckReport:
     disabled: int = 0
     unknown_ids: dict[str, list[str]] = field(default_factory=dict)
     uses: list[ItemUse] = field(default_factory=list)
+    bad_tags: dict[BadTag, list[str]] = field(default_factory=dict)
+    guarded: int = 0
 
 
 def check_recipes(
@@ -319,6 +361,7 @@ def check_recipes(
     registry: IntegrationRegistry,
     only_type: str | None = None,
     catalog: ItemCatalog | None = None,
+    tags: TagChecker | None = None,
 ) -> CheckReport:
     """``items`` are (recipe ID, source, JSON). Problems are grouped by where they occur."""
     report = CheckReport()
@@ -339,7 +382,11 @@ def check_recipes(
             if spec is None:
                 report.undescribed[recipe_type or "<no type>"] += 1
                 continue
-            issues = check_recipe(spec, recipe, registry, catalog)
+            issues = check_recipe(spec, recipe, registry, catalog, tags)
+            conditional = recipe is not data or any(is_condition_key(key) for key in recipe)
+            if conditional and any(issue.kind == "bad_tag" for issue in issues):
+                report.guarded += 1
+                issues = [issue for issue in issues if issue.kind != "bad_tag"]
             _record(report, spec, recipe_id, issues, source, wrapped=recipe is not data)
     return report
 
@@ -365,6 +412,12 @@ def _record(
             if recipe_id not in recipes:
                 recipes.append(recipe_id)
             report.uses.append(ItemUse(recipe_id, source, issue.path, issue.detail, wrapped))
+        if issue.kind == "bad_tag":
+            folder = TAG_KEYS[issue.path.rsplit(".", 1)[-1]]
+            bad = BadTag(folder, issue.detail.removeprefix("#"), issue.message)
+            users = report.bad_tags.setdefault(bad, [])
+            if recipe_id not in users:
+                users.append(recipe_id)
         key = (issue.kind, _normalize(issue.path), issue.message)
         if key in counted:
             continue  # one recipe counts once per problem

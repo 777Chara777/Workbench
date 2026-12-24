@@ -95,7 +95,8 @@ def add_to_tag(
     raw_values = original.get("values")
     values: list[Any] = list(raw_values) if isinstance(raw_values, list) else []
     values.extend(added)
-    replace, _, _ = parse_tag(original) if original else (False, (), [])
+    strict = project.tag_index.strict
+    replace, _, _ = parse_tag(original, strict=strict) if original else (False, (), [])
     data: dict[str, Any] = {"replace": replace, "values": values}
     data.update({k: v for k, v in original.items() if k not in data})
 
@@ -183,7 +184,7 @@ def remove_from_tag(
     if simple and isinstance(raw_values, list):
         dropped = {*items, *(f"#{r}" for r in refs)}
         kept = [raw for raw in raw_values if _raw_text(raw) not in dropped]
-        replace, _, _ = parse_tag(original)
+        replace, _, _ = parse_tag(original, strict=index.strict)
         data = {**original, "values": kept}
         if not kept and not replace:
             data = None  # nothing left: the file itself goes

@@ -62,7 +62,7 @@ def test_bad_tag_files_are_described_not_fatal() -> None:
     )
     assert not replace and entries == (TagEntry("ok:fine", False),)
     assert problems == [
-        "replace must be true or false, found 'yes'",
+        "replace is 'yes', not true or false: the game ignores it and uses false",
         "values[1] is not a valid entry",
         "values[2] is not a valid entry",
     ]
@@ -371,21 +371,59 @@ def test_a_tag_that_includes_a_broken_tag_is_broken_too() -> None:
     assert tolerant is not None and tolerant.broken == ()  # an optional reference may fail
 
 
-def test_flags_written_as_text_or_numbers_are_read_but_reported() -> None:
+def test_strict_versions_read_text_and_number_flags_but_report_them() -> None:
     replace, entries, problems = parse_tag(
         {
             "replace": "true",
             "values": [{"id": "a:b", "required": "false"}, {"id": "a:c", "required": 0}],
-        }
+        },
+        strict=True,
     )
 
     assert replace is True
     assert [e.required for e in entries] == [False, False]
     assert problems == [
-        "replace is the text 'true', not true: the game may refuse the file",
-        "values[0].required is the text 'false', not false: the game may refuse the file",
+        "replace is the text 'true', not true or false: the game may refuse the file",
+        "values[0].required is the text 'false', not true or false: the game may refuse the file",
         "values[1].required is the number 0, not true or false: the game may refuse the file",
     ]
+
+
+def test_1_20_ignores_a_flag_written_as_text() -> None:
+    replace, entries, problems = parse_tag(
+        {"replace": "true", "values": [{"id": "a:b", "required": "false"}]}
+    )
+
+    assert replace is False and entries[0].required is True
+    assert problems == [
+        "replace is the text 'true', not true or false: the game ignores it and uses false",
+        "values[0].required is the text 'false', not true or false: "
+        "the game ignores it and uses true",
+    ]
+
+
+def test_1_20_is_quiet_when_the_outcome_is_what_was_meant() -> None:
+    replace, entries, problems = parse_tag(
+        {
+            "replace": "false",
+            "values": [{"id": "a:b", "required": "true"}, {"id": "a:c", "required": 0}],
+        }
+    )
+
+    assert replace is False and [e.required for e in entries] == [True, False]
+    assert problems == []
+
+
+def test_the_project_reads_tag_flags_as_its_version_does(modpack) -> None:
+    data = {"replace": "true", "values": ["a:y"]}
+    modpack.add_mod("a", {}, files={modpack.tag_path("c:t"): json.dumps(_tag(["a:x"]))})
+    modpack.add_mod("b", {}, files={modpack.tag_path("c:t"): json.dumps(data)})
+
+    project = Project.open(modpack.root, mc_version=modpack.profile.name)
+    tag = show_tag(project, "c:t")
+
+    expected = ["a:y"] if modpack.profile.strict_tags else ["a:x", "a:y"]
+    assert tag is not None and sorted(tag.values) == expected
 
 
 def test_listing_can_show_only_the_tags_that_cannot_load(modpack) -> None:

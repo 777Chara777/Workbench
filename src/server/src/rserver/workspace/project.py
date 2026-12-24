@@ -139,7 +139,9 @@ class Project:
     @cached_property
     def tag_index(self) -> TagIndex:
         """Every tag of the mods and the datapacks. Reading them all takes a moment, once."""
-        return scan_tags(self.root, self.scan.mods, self.datapacks.datapacks)
+        profile = PROFILES.get(self.minecraft_version or "")
+        strict = profile is not None and profile.strict_tags
+        return scan_tags(self.root, self.scan.mods, self.datapacks.datapacks, strict=strict)
 
     @property
     def known_items_file(self) -> Path:
