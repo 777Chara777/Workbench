@@ -518,6 +518,17 @@ def _print_bad_tags(project: Project, report: CheckReport, top: int) -> None:
         print(f"  ... and {len(rows) - top} more (see --top)")
 
 
+def _print_absent(report: CheckReport) -> None:
+    print("\nRecipes that make items of mods which were not found:")
+    for namespace, recipes in sorted(report.absent.items()):
+        ids = [recipe_id for recipe_id, _ in recipes]
+        shown = ", ".join(ids[:3]) + (f" and {len(ids) - 3} more" if len(ids) > 3 else "")
+        sources = ", ".join(sorted({source for _, source in recipes}))
+        noun = "recipe" if len(ids) == 1 else "recipes"
+        print(f"  {namespace}: {len(ids)} {noun} from {sources}")
+        print(f"      {shown}")
+
+
 def _cmd_check(args: argparse.Namespace) -> int:
     project = _open_project(args.server, world=args.world, mc_version=args.mc_version)
     _warn_integrations(project)
@@ -556,6 +567,8 @@ def _cmd_check(args: argparse.Namespace) -> int:
             print(f"  {count:5}  {type_id}")
     if catalog is not None and report.unknown_ids:
         _print_unknown_ids(report, catalog, args.top)
+    if report.absent:
+        _print_absent(report)
     if report.bad_tags:
         _print_bad_tags(project, report, args.top)
     if report.guarded:

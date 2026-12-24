@@ -354,6 +354,7 @@ class CheckReport:
     uses: list[ItemUse] = field(default_factory=list)
     bad_tags: dict[BadTag, list[str]] = field(default_factory=dict)
     guarded: int = 0
+    absent: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
 
 
 def check_recipes(
@@ -362,6 +363,7 @@ def check_recipes(
     only_type: str | None = None,
     catalog: ItemCatalog | None = None,
     tags: TagChecker | None = None,
+    installed: frozenset[str] | None = None,
 ) -> CheckReport:
     """``items`` are (recipe ID, source, JSON). Problems are grouped by where they occur."""
     report = CheckReport()
@@ -384,11 +386,36 @@ def check_recipes(
                 continue
             issues = check_recipe(spec, recipe, registry, catalog, tags)
             conditional = recipe is not data or any(is_condition_key(key) for key in recipe)
+            missing = _absent_outputs(spec, recipe, installed)
+            if missing and not conditional:
+                for namespace in missing:
+                    report.absent.setdefault(namespace, []).append((recipe_id, source))
+                issues = [issue for issue in issues if issue.kind != "bad_tag"]
             if conditional and any(issue.kind == "bad_tag" for issue in issues):
                 report.guarded += 1
                 issues = [issue for issue in issues if issue.kind != "bad_tag"]
             _record(report, spec, recipe_id, issues, source, wrapped=recipe is not data)
     return report
+
+
+def _absent_outputs(
+    spec: RecipeTypeSpec, recipe: dict[str, Any], installed: frozenset[str] | None
+) -> list[str]:
+    """Namespaces of results that no installed mod provides."""
+    if installed is None:
+        return []
+    found: set[str] = set()
+    for field_spec in spec.fields:
+        if field_spec.role != "output" or field_spec.path not in recipe:
+            continue
+        value = recipe[field_spec.path]
+        for entry in value if isinstance(value, list) else [value]:
+            item_id = entry.get("item") if isinstance(entry, dict) else entry
+            if isinstance(item_id, str) and ":" in item_id:
+                namespace = item_id.partition(":")[0]
+                if namespace not in installed:
+                    found.add(namespace)
+    return sorted(found)
 
 
 def _record(

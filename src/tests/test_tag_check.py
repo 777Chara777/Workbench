@@ -104,3 +104,47 @@ def test_check_prints_bad_tags_with_a_hint(modpack, monkeypatch, capsys) -> None
     out = capsys.readouterr().out
     assert "#c:ingot: no mod or datapack defines this tag  (1 recipe: a:r)" in out
     assert "did you mean c:ingots?" in out
+
+
+def _shaped(result: str, **extra: Any) -> dict[str, Any]:
+    return {
+        "type": "minecraft:crafting_shaped",
+        "key": {"#": {"tag": "gone:plates"}},
+        "pattern": ["#"],
+        "result": {"item": result},
+        **extra,
+    }
+
+
+def test_recipes_for_a_missing_mod_are_listed_instead_of_their_tags(
+    modpack, monkeypatch, capsys
+) -> None:
+    modpack.add_mod("a", {})
+    modpack.add_datapack("old", {"gone:boots": _shaped("gone:boots")})
+    project = Project.open(modpack.root)
+
+    report = check_project(project).report
+
+    assert report.absent == {"gone": [("gone:boots", "pack old")]}
+    assert report.bad_tags == {}
+    monkeypatch.setattr("sys.argv", ["server", "check", str(modpack.root)])
+    assert main() == 0
+    assert "gone: 1 recipe from pack old" in capsys.readouterr().out
+
+
+def test_conditional_and_listed_namespaces_are_not_called_missing(modpack) -> None:
+    condition = {"condition": "fabric:all_mods_loaded", "values": ["gone"]}
+    modpack.add_mod(
+        "a",
+        {
+            "a:compat": _shaped("gone:x", **{"fabric:load_conditions": [condition]}),
+            "a:script": _shaped("script:x"),
+        },
+    )
+    known = modpack.root / "workbench" / "known_items.txt"
+    known.parent.mkdir()
+    known.write_text("script:*\n", encoding="utf-8")
+
+    report = check_project(Project.open(modpack.root)).report
+
+    assert report.absent == {}
