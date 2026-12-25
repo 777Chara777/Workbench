@@ -8,13 +8,14 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from rserver.integrations.check import CheckReport, check_recipe, check_recipes
+from rserver.integrations.tag_check import TagChecker
 from rserver.recipes.datapack_state import is_disabled
 from rserver.recipes.search import SearchHit, recipe_type, search_recipe, unwrap
 from rserver.sources.assets import ItemCatalog
 from rserver.sources.suggest import suggest_ids
 from rserver.sources.tags import ResolvedTag, canonical_folder
 from rserver.workspace.overlay import Disabled, OverlayEntry, ResourceKey
-from rserver.workspace.project import PackSession, Project
+from rserver.workspace.project import PackSession, Project, read_known_items
 
 RecipeStatus = Literal["clean", "issues", "undescribed", "disabled"]
 
@@ -121,7 +122,17 @@ def check_project(
     # A mod's recipe that a datapack overrides never takes effect, so it is not checked.
     effective = project.iter_recipes(include_shadowed=False)
     items = ((r.recipe_id, r.source, r.data) for r in effective)
-    report = check_recipes(items, project.registry, only_type, catalog)
+    tags = TagChecker(project.tag_index)
+    installed = None
+    if catalog is not None:
+        installed = frozenset(
+            {"minecraft", *skip_namespaces}
+            | {item_id.partition(":")[0] for item_id in catalog.items}
+            | {mod.mod_id for mod in project.scan.mods if mod.mod_id}
+            | read_known_items(project.known_items_file)[1]
+        )
+    report = check_recipes(items, project.registry, only_type, catalog, tags, installed)
+    warnings.extend(project.tag_index.warnings)
     return CheckOutcome(report, catalog, warnings)
 
 

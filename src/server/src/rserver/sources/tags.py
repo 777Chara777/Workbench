@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from rserver.sources.archives import open_jar
 from rserver.sources.datapack import DatapackInfo
 from rserver.sources.modpack import ModInfo
 
@@ -83,12 +84,12 @@ def tag_location(archive_path: str) -> tuple[str, str, str] | None:
     return parts[1], canonical_folder(folder), path
 
 
-def parse_tag(data: Any) -> tuple[bool, tuple[TagEntry, ...], list[str]]:
+def parse_tag(data: Any, *, strict: bool = False) -> tuple[bool, tuple[TagEntry, ...], list[str]]:
     """Read a tag file. Returns ``replace``, the entries, and what was wrong with the file."""
     if not isinstance(data, dict):
         return False, (), ["a tag file must be an object"]
     problems: list[str] = []
-    replace, problem = _read_flag(data.get("replace", False), "replace")
+    replace, problem = _read_flag(data, "replace", "replace", False, strict)
     if problem:
         problems.append(problem)
     values = data.get("values")
@@ -97,7 +98,7 @@ def parse_tag(data: Any) -> tuple[bool, tuple[TagEntry, ...], list[str]]:
         return replace, (), problems
     entries: list[TagEntry] = []
     for index, raw in enumerate(values):
-        entry, problem = _parse_entry(raw, f"values[{index}]")
+        entry, problem = _parse_entry(raw, f"values[{index}]", strict)
         if entry is not None:
             entries.append(entry)
         if problem:
@@ -105,34 +106,41 @@ def parse_tag(data: Any) -> tuple[bool, tuple[TagEntry, ...], list[str]]:
     return replace, tuple(entries), problems
 
 
-def _read_flag(value: Any, name: str) -> tuple[bool, str | None]:
-    """Read ``true`` or ``false``. Other spellings are still read, but reported.
+def _read_flag(
+    data: dict[str, Any], key: str, name: str, default: bool, strict: bool
+) -> tuple[bool, str | None]:
+    """Read an optional ``true`` or ``false`` the way the game does.
 
-    Minecraft 1.20 reads tag files with a strict parser, so a flag written as the text "false"
-    is, as far as I know, refused by the game together with the whole file. The values are
-    still shown here, with a warning, so the file can be found and fixed.
+    Before 1.20.5 the game's serialization library ignores an optional field it cannot read and
+    uses the default, so the text "true" counts as absent (numbers are accepted). Only a
+    difference from what the author appears to have meant is reported. Newer versions are
+    strict: there the value is still read as meant, with a warning, so that the file can be
+    found and fixed.
     """
+    value = data.get(key, default)
     if isinstance(value, bool):
         return value, None
+    if not strict and isinstance(value, int | float):
+        return int(value) % 256 != 0, None
+    meant: bool | None = None
+    shown = repr(value)
     if isinstance(value, str) and value.lower() in ("true", "false"):
-        wanted = value.lower()
-        return (
-            wanted == "true",
-            f"{name} is the text {value!r}, not {wanted}: the game may refuse the file",
-        )
-    if isinstance(value, int | float):
-        return (
-            value != 0,
-            f"{name} is the number {value!r}, not true or false: the game may refuse the file",
-        )
-    return False, f"{name} must be true or false, found {value!r}"
+        meant, shown = value.lower() == "true", f"the text {value!r}"
+    elif isinstance(value, int | float):
+        meant, shown = value != 0, f"the number {value!r}"
+    wrong = f"{name} is {shown}, not true or false"
+    if strict:
+        return default if meant is None else meant, f"{wrong}: the game may refuse the file"
+    if meant == default:
+        return default, None
+    return default, f"{wrong}: the game ignores it and uses {str(default).lower()}"
 
 
-def _parse_entry(raw: Any, where: str) -> tuple[TagEntry | None, str | None]:
+def _parse_entry(raw: Any, where: str, strict: bool) -> tuple[TagEntry | None, str | None]:
     required = True
     problem: str | None = None
     if isinstance(raw, dict):
-        required, problem = _read_flag(raw.get("required", True), f"{where}.required")
+        required, problem = _read_flag(raw, "required", f"{where}.required", True, strict)
         raw = raw.get("id")
     if not isinstance(raw, str) or not raw or any(ch.isspace() for ch in raw):
         return None, f"{where} is not a valid entry"
@@ -150,6 +158,8 @@ class TagIndex:
         self._files: dict[tuple[str, str], list[TagFile]] = {}
         self._resolved: dict[tuple[str, str], ResolvedTag] = {}
         self.warnings: list[str] = []  # files that could not be read
+        self.vanilla_scanned = False  # False: tags of the game are assumed to exist
+        self.strict = False
 
     def add(self, file: TagFile) -> None:
         self._files.setdefault((file.folder, file.tag_id), []).append(file)
@@ -193,6 +203,8 @@ class TagIndex:
         It answers "what would this tag be if I wrote this file?" without writing anything.
         """
         copy = TagIndex()
+        copy.vanilla_scanned = self.vanilla_scanned
+        copy.strict = self.strict
         copy._files = {key: list(files) for key, files in self._files.items()}
         key = (folder, tag_id)
         kept = [f for f in copy._files.get(key, []) if f.source != source]
@@ -237,8 +249,9 @@ class TagIndex:
                     continue
                 inner = self._resolve(folder, entry.value, (*stack, key))
                 if inner is None:
-                    # Vanilla tags live in the server jar, which is not scanned.
-                    if entry.required and not entry.value.startswith("minecraft:"):
+                    # Tags of the game live in the server jar: assumed to exist unless it was read.
+                    assumed = entry.value.startswith("minecraft:") and not self.vanilla_scanned
+                    if entry.required and not assumed:
                         missing.append(entry.value)
                     continue
                 if entry.required and (inner.missing or inner.cycles or inner.broken):
@@ -289,16 +302,25 @@ def pack_tag_files(root: Path, pack: DatapackInfo) -> list[PackTagFile]:
     return found
 
 
-def scan_tags(root: Path, mods: Iterable[ModInfo], packs: Iterable[DatapackInfo]) -> TagIndex:
+def scan_tags(
+    root: Path,
+    mods: Iterable[ModInfo],
+    packs: Iterable[DatapackInfo],
+    *,
+    strict: bool = False,
+) -> TagIndex:
     """Read the tag files of every mod JAR (and the JARs inside them) and every datapack."""
     index = TagIndex()
+    index.strict = strict
+    mods = list(mods)
+    index.vanilla_scanned = any(mod.loader == "vanilla" for mod in mods)
     layer = 0
     for mod in mods:
         layer += 1
         try:
-            with zipfile.ZipFile(root / mod.jar_path) as archive:
+            with open_jar(root, mod.jar_path) as archive:
                 _scan_archive(archive, mod.jar_path, index, layer, 0)
-        except (OSError, zipfile.BadZipFile) as exc:
+        except (OSError, KeyError, zipfile.BadZipFile) as exc:
             index.warnings.append(f"{mod.jar_path}: {exc}")
     for pack in packs:
         layer += 1
@@ -350,6 +372,6 @@ def _add_file(index: TagIndex, label: str, name: str, layer: int, read: Any) -> 
     except (OSError, ValueError, KeyError, RuntimeError) as exc:
         index.warnings.append(f"{label}: {name}: {exc}")
         return
-    replace, entries, problems = parse_tag(data)
+    replace, entries, problems = parse_tag(data, strict=index.strict)
     index.warnings.extend(f"{label}: {name}: {problem}" for problem in problems)
     index.add(TagFile(folder, f"{namespace}:{path}", label, layer, replace, entries))

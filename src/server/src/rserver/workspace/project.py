@@ -6,6 +6,8 @@ the protocol and later the window can all use it.
 
 from __future__ import annotations
 
+import dataclasses
+import os
 import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -17,10 +19,11 @@ from rserver.integrations.loader import RegistryLoad, load_registry, user_integr
 from rserver.integrations.registry import IntegrationRegistry
 from rserver.recipes.datapack_state import PackRecipe, classify_pack_recipes, read_pack_json
 from rserver.recipes.lookup import find_jar_recipes, iter_jar_recipe_json, read_jar_recipe
-from rserver.sources.assets import DEFAULT_LANG, ItemCatalog, scan_assets
+from rserver.sources.assets import DEFAULT_LANG, ItemCatalog, ItemEntry, scan_assets
 from rserver.sources.datapack import DatapackInfo, DatapackScanResult, scan_datapacks
 from rserver.sources.modpack import ModpackScanError, ModpackScanResult, scan_modpack
 from rserver.sources.tags import TagIndex, scan_tags
+from rserver.sources.vanilla import VanillaJar, find_vanilla, vanilla_item_ids
 from rserver.versions import PROFILES, VersionProfile
 from rserver.workspace.detect import detect_loader, detect_minecraft_version, find_world_name
 from rserver.workspace.loader import load_overlay
@@ -68,11 +71,13 @@ class Project:
         world: str | None = None,
         mc_version: str | None = None,
         registry: IntegrationRegistry | None = None,
+        vanilla_jar: str | Path | None = None,
     ) -> None:
         self.root = Path(root)
         self._world = world
         self._mc_version = mc_version
         self._registry = registry
+        self._vanilla_jar = vanilla_jar or os.environ.get("WORKBENCH_VANILLA_JAR") or None
         self._catalogs: dict[str, ItemCatalog] = {}
 
     @classmethod
@@ -89,11 +94,20 @@ class Project:
         return self._world or find_world_name(self.root)
 
     @cached_property
+    def vanilla(self) -> VanillaJar | None:
+        """The Minecraft server JAR, when it can be found (see ``WORKBENCH_VANILLA_JAR``)."""
+        return find_vanilla(self.root, self._vanilla_jar)
+
+    @cached_property
     def scan(self) -> ModpackScanResult:
+        """The mods, with the game itself in front of them when its server JAR was found."""
         try:
-            return scan_modpack(self.root)
+            scanned = scan_modpack(self.root)
         except ModpackScanError as exc:
             raise ProjectError(str(exc)) from exc
+        if self.vanilla is None:
+            return scanned
+        return dataclasses.replace(scanned, mods=(self.vanilla.mod, *scanned.mods))
 
     @cached_property
     def datapacks(self) -> DatapackScanResult:
@@ -125,12 +139,37 @@ class Project:
     @cached_property
     def tag_index(self) -> TagIndex:
         """Every tag of the mods and the datapacks. Reading them all takes a moment, once."""
-        return scan_tags(self.root, self.scan.mods, self.datapacks.datapacks)
+        profile = PROFILES.get(self.minecraft_version or "")
+        strict = profile is not None and profile.strict_tags
+        return scan_tags(self.root, self.scan.mods, self.datapacks.datapacks, strict=strict)
+
+    @property
+    def known_items_file(self) -> Path:
+        """Items you say exist although no assets show it (``workbench/known_items.txt``)."""
+        return self.root / "workbench" / "known_items.txt"
 
     def catalog(self, lang: str = DEFAULT_LANG) -> ItemCatalog:
+        """The items that exist: from assets, from the game's own data and from your list."""
         if lang not in self._catalogs:
-            self._catalogs[lang] = scan_assets(self.scan, lang)
+            self._catalogs[lang] = self._extend_catalog(scan_assets(self.scan, lang))
         return self._catalogs[lang]
+
+    def _extend_catalog(self, catalog: ItemCatalog) -> ItemCatalog:
+        items = dict(catalog.items)
+        namespaces = set(catalog.namespaces)
+        if self.vanilla is not None:
+            source = self.vanilla.mod.jar_path
+            for item_id in vanilla_item_ids(self.root, self.vanilla):
+                if item_id not in items:
+                    items[item_id] = ItemEntry(item_id, None, source, ("vanilla_data",), None)
+                namespaces.add(item_id.partition(":")[0])
+        listed, wildcards = read_known_items(self.known_items_file)
+        for item_id in listed:
+            if item_id not in items:
+                path = str(self.known_items_file)
+                items[item_id] = ItemEntry(item_id, None, path, ("known_items",), None)
+        namespaces -= wildcards
+        return dataclasses.replace(catalog, items=items, namespaces=frozenset(namespaces))
 
     def refresh(self) -> None:
         """Forget what was read from the datapacks. Call it after files were written."""
@@ -141,7 +180,21 @@ class Project:
 
     @property
     def minecraft_version(self) -> str | None:
-        return self._mc_version or detect_minecraft_version(self.root)
+        if self._mc_version:
+            return self._mc_version
+        logged = detect_minecraft_version(self.root)
+        if logged:
+            return logged
+        return self.vanilla.version if self.vanilla else None
+
+    @property
+    def version_source(self) -> str:
+        """Where ``minecraft_version`` comes from, for a person who wonders."""
+        if self._mc_version:
+            return "given"
+        if detect_minecraft_version(self.root):
+            return "logs/latest.log"
+        return "the server jar" if self.vanilla and self.vanilla.version else "unknown"
 
     @property
     def profile(self) -> VersionProfile:
@@ -193,7 +246,9 @@ class Project:
 
     def classify_datapacks(self) -> list[PackRecipe]:
         """What every recipe file in the datapacks does to the recipes below it."""
-        return classify_pack_recipes(self.root, self.datapacks, self.base_ids)
+        return classify_pack_recipes(
+            self.root, self.datapacks, self.base_ids, vanilla_known=self.vanilla is not None
+        )
 
     # --- recipes ---------------------------------------------------------------------------
 
@@ -265,3 +320,22 @@ def pack_format_warning(session: PackSession, profile: VersionProfile) -> str | 
             f"Minecraft {profile.name} expects {profile.pack_format}"
         )
     return None
+
+
+def read_known_items(path: Path) -> tuple[list[str], set[str]]:
+    """Read item IDs, one per line. ``mod:*`` is a whole namespace; ``#`` starts a note."""
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return [], set()
+    items: list[str] = []
+    wildcards: set[str] = set()
+    for line in text.splitlines():
+        entry = line.partition("#")[0].strip()
+        if not entry:
+            continue
+        if entry.endswith(":*"):
+            wildcards.add(entry[:-2])
+        else:
+            items.append(entry if ":" in entry else f"minecraft:{entry}")
+    return items, wildcards

@@ -11,6 +11,7 @@ import json
 import sys
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 from rserver.integrations.check import CheckReport, Issue
 from rserver.integrations.describe import render_recipe
@@ -32,7 +33,7 @@ from rserver.workspace.changes import (
     edit_recipe,
     restore_recipes,
 )
-from rserver.workspace.project import Project, ProjectError
+from rserver.workspace.project import Project, ProjectError, read_known_items
 from rserver.workspace.queries import (
     check_project,
     collect_samples,
@@ -48,6 +49,14 @@ from rserver.workspace.tag_changes import add_to_tag, remove_from_tag
 
 class CliError(Exception):
     """A problem with the command line itself, shown without a traceback."""
+
+
+_VANILLA_JAR: str | None = None
+
+
+def _open_project(server: str | Path, **options: Any) -> Project:
+    """Open a server directory, taking --vanilla-jar into account."""
+    return Project.open(server, vanilla_jar=_VANILLA_JAR, **options)
 
 
 def _warn(message: str) -> None:
@@ -99,7 +108,7 @@ def _cmd_integrations(args: argparse.Namespace) -> int:
     if args.integrations_command == "validate":
         return _validate_integrations(args.files)
     if args.server:
-        project = Project.open(args.server)
+        project = _open_project(args.server)
         load, folders = project.integration_load, project.integration_folders
     else:
         folders = [("user folder", user_integrations_dir())]
@@ -160,7 +169,7 @@ def _validate_integrations(files: list[str]) -> int:
 
 
 def _cmd_tags(args: argparse.Namespace) -> int:
-    project = Project.open(
+    project = _open_project(
         args.server, world=args.world, mc_version=getattr(args, "mc_version", None)
     )
     index = project.tag_index
@@ -289,6 +298,53 @@ def _tags_show(args: argparse.Namespace, project: Project) -> int:
     return 0
 
 
+def _cmd_info(args: argparse.Namespace) -> int:
+    """What was found in a server directory, and where it was looked for."""
+    project = _open_project(args.server, world=args.world, mc_version=args.mc_version)
+    print(f"Server:       {project.root}")
+    version = project.minecraft_version
+    print(f"Minecraft:    {version or 'unknown'} (from {project.version_source})")
+    vanilla = project.vanilla
+    if vanilla is None:
+        print(
+            "Server jar:   not found. Recipes, tags and items of the game itself are missing.\n"
+            "              Point to it with --vanilla-jar (before the command)\n"
+            "              or with the environment variable WORKBENCH_VANILLA_JAR."
+        )
+    else:
+        count = len(vanilla.mod.recipes)
+        print(f"Server jar:   {vanilla.mod.jar_path} ({count} recipe files)")
+    try:
+        mods = [mod for mod in project.scan.mods if mod.loader != "vanilla"]
+    except ProjectError as exc:
+        print(f"Mods:         {exc}")
+    else:
+        loaders = Counter(mod.loader for mod in mods if mod.loader != "unknown")
+        loader = f", mostly {loaders.most_common(1)[0][0]}" if loaders else ""
+        recipes = sum(len(mod.recipes) for mod in mods)
+        print(f"Mods:         {len(mods)} JARs{loader}, {recipes} recipe files")
+    packs = project.datapacks.datapacks
+    print(f"World:        {project.world}, {len(packs)} datapacks")
+    registry = project.registry
+    types = sum(len(i.recipe_types) for i in registry.integrations)
+    print(f"Descriptions: {len(registry.integrations)} integrations, {types} recipe types")
+    for origin, folder in project.integration_folders:
+        print(f"              {origin}: {folder}  ({'found' if folder.is_dir() else 'missing'})")
+    listed, wildcards = read_known_items(project.known_items_file)
+    if listed or wildcards:
+        entries = len(listed) + len(wildcards)
+        print(f"Known items:  {project.known_items_file} ({entries} entries)")
+    if args.full:
+        index = project.tag_index
+        catalog = project.catalog()
+        print(
+            f"Tags:         {len(index.tag_ids('items'))} item tags, {len(index.folders())} kinds"
+        )
+        namespaces = len(catalog.namespaces)
+        print(f"Items:        {len(catalog.items)} known, from {namespaces} namespaces")
+    return 0
+
+
 def _cmd_scan(args: argparse.Namespace) -> int:
     result = Project(args.modpack).scan
     if args.json:
@@ -320,7 +376,7 @@ def _cmd_samples(args: argparse.Namespace) -> int:
 
 
 def _cmd_datapacks(args: argparse.Namespace) -> int:
-    project = Project.open(args.server, world=args.world)
+    project = _open_project(args.server, world=args.world)
     found = project.datapacks
     items = project.classify_datapacks() if args.classify else []
     kind_by_file = {(item.pack, item.archive_path): item.kind for item in items}
@@ -350,7 +406,7 @@ def _cmd_datapacks(args: argparse.Namespace) -> int:
 
 
 def _cmd_list(args: argparse.Namespace) -> int:
-    project = Project.open(args.server, world=args.world)
+    project = _open_project(args.server, world=args.world)
     listing = list_pack(project, args.pack)
     _warn_all(listing.problems)
     counts = Counter(label for label, _ in listing.rows)
@@ -361,7 +417,7 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 
 def _cmd_find(args: argparse.Namespace) -> int:
-    project = Project.open(args.server, world=args.world)
+    project = _open_project(args.server, world=args.world)
     _warn_integrations(project)
     hits = search_recipes(
         project,
@@ -386,7 +442,7 @@ def _cmd_find(args: argparse.Namespace) -> int:
 
 
 def _cmd_show(args: argparse.Namespace) -> int:
-    project = Project.open(args.server, world=args.world)
+    project = _open_project(args.server, world=args.world)
     _warn_integrations(project)
     sources = project.read_recipe(args.recipe_id)
     _warn_all([source.error for source in sources if source.error])
@@ -404,7 +460,7 @@ def _cmd_show(args: argparse.Namespace) -> int:
 
 
 def _cmd_items(args: argparse.Namespace) -> int:
-    catalog = Project.open(args.server).catalog(args.lang)
+    catalog = _open_project(args.server).catalog(args.lang)
     for warning in catalog.warnings:
         _warn(f"{warning.path}: {warning.message}")
 
@@ -444,8 +500,37 @@ def _print_unknown_ids(report: CheckReport, catalog: ItemCatalog, top: int) -> N
         print(f"  ... and {len(rows) - top} more (see --top)")
 
 
+def _print_bad_tags(project: Project, report: CheckReport, top: int) -> None:
+    rows = sorted(report.bad_tags.items(), key=lambda row: (-len(row[1]), row[0].tag_id))
+    print("\nTags that recipes need but cannot use:")
+    for tag, recipes in rows[:top]:
+        shown = ", ".join(recipes[:3]) + (
+            f" and {len(recipes) - 3} more" if len(recipes) > 3 else ""
+        )
+        noun = "recipe" if len(recipes) == 1 else "recipes"
+        kind = "" if tag.folder == "items" else f" [{tag.folder}]"
+        print(f"  #{tag.tag_id}{kind}: {tag.reason}  ({len(recipes)} {noun}: {shown})")
+        if not project.tag_index.has(tag.folder, tag.tag_id):
+            hints = similar_tags(project, tag.tag_id, folder=tag.folder)
+            if hints:
+                print(f"      did you mean {', '.join(hints)}?")
+    if len(rows) > top:
+        print(f"  ... and {len(rows) - top} more (see --top)")
+
+
+def _print_absent(report: CheckReport) -> None:
+    print("\nRecipes that make items of mods which were not found:")
+    for namespace, recipes in sorted(report.absent.items()):
+        ids = [recipe_id for recipe_id, _ in recipes]
+        shown = ", ".join(ids[:3]) + (f" and {len(ids) - 3} more" if len(ids) > 3 else "")
+        sources = ", ".join(sorted({source for _, source in recipes}))
+        noun = "recipe" if len(ids) == 1 else "recipes"
+        print(f"  {namespace}: {len(ids)} {noun} from {sources}")
+        print(f"      {shown}")
+
+
 def _cmd_check(args: argparse.Namespace) -> int:
-    project = Project.open(args.server, world=args.world, mc_version=args.mc_version)
+    project = _open_project(args.server, world=args.world, mc_version=args.mc_version)
     _warn_integrations(project)
     if args.fix and args.no_assets:
         raise CliError("--fix needs the item catalog, so it cannot be combined with --no-assets")
@@ -482,6 +567,12 @@ def _cmd_check(args: argparse.Namespace) -> int:
             print(f"  {count:5}  {type_id}")
     if catalog is not None and report.unknown_ids:
         _print_unknown_ids(report, catalog, args.top)
+    if report.absent:
+        _print_absent(report)
+    if report.bad_tags:
+        _print_bad_tags(project, report, args.top)
+    if report.guarded:
+        print(f"\nRecipes with load conditions, tag problems not reported: {report.guarded}")
     if args.fix and catalog is not None:
         _fix_item_ids(args, project, report, catalog)
     if report.disabled:
@@ -538,7 +629,7 @@ def _fix_item_ids(
 
 
 def _cmd_disable(args: argparse.Namespace) -> int:
-    project = Project.open(args.server, world=args.world, mc_version=args.mc_version)
+    project = _open_project(args.server, world=args.world, mc_version=args.mc_version)
     result = disable_recipes(
         project, args.pack, args.recipe_ids, force=args.force, loader=args.loader
     )
@@ -566,7 +657,7 @@ def _cmd_disable(args: argparse.Namespace) -> int:
 
 
 def _cmd_restore(args: argparse.Namespace) -> int:
-    project = Project.open(args.server, world=args.world, mc_version=args.mc_version)
+    project = _open_project(args.server, world=args.world, mc_version=args.mc_version)
     result = restore_recipes(project, args.pack, args.recipe_ids)
     _warn_all(result.problems)
     if result.pack_format_warning:
@@ -583,7 +674,7 @@ def _cmd_restore(args: argparse.Namespace) -> int:
 
 
 def _cmd_edit(args: argparse.Namespace) -> int:
-    project = Project.open(args.server, world=args.world, mc_version=args.mc_version)
+    project = _open_project(args.server, world=args.world, mc_version=args.mc_version)
     _warn_integrations(project)
     edits = [_split_edit(item) for item in args.edits]
     result = edit_recipe(
@@ -656,6 +747,10 @@ def _add_pack_options(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Minecraft Recipe Workbench server")
+    parser.add_argument(
+        "--vanilla-jar",
+        help="The Minecraft server JAR, if it is not found by itself (goes before the command)",
+    )
     subparsers = parser.add_subparsers(dest="command")
 
     scan = subparsers.add_parser("scan", help="Scan a modpack's mods directory")
@@ -730,6 +825,12 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="NAMESPACE",
         help="Do not report unknown item IDs of this namespace (repeatable)",
     )
+
+    info = subparsers.add_parser("info", help="Show what was found in a server directory")
+    info.add_argument("server", help="Path to the server directory")
+    info.add_argument("--world", help="World folder (default: server.properties)")
+    info.add_argument("--mc-version", help="Overrides version detection")
+    info.add_argument("--full", action="store_true", help="Also count tags and items (slower)")
 
     integrations = subparsers.add_parser(
         "integrations", help="Show the loaded descriptions or validate description files"
@@ -815,6 +916,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 _COMMANDS = {
     "scan": _cmd_scan,
+    "info": _cmd_info,
     "tags": _cmd_tags,
     "integrations": _cmd_integrations,
     "samples": _cmd_samples,
@@ -837,6 +939,8 @@ def main() -> int:
     if handler is None:
         parser.print_help()
         return 0
+    global _VANILLA_JAR
+    _VANILLA_JAR = args.vanilla_jar
     try:
         return handler(args)
     except (CliError, ProjectError) as exc:

@@ -66,7 +66,8 @@ def disable_recipes(
         if isinstance(current, Override) and not force:
             kept.append(recipe_id)
             continue
-        if recipe_id not in base_ids and not recipe_id.startswith("minecraft:"):
+        assumed = recipe_id.startswith("minecraft:") and project.vanilla is None
+        if recipe_id not in base_ids and not assumed:
             missing.append(recipe_id)
         session.overlay.set(key, Disabled())
         changed.append(recipe_id)
@@ -179,10 +180,13 @@ def edit_recipe(
     else:
         matches = find_jar_recipes(scan, recipe_id)
         if not matches:
-            raise ProjectError(
-                f"Recipe {recipe_id} was not found in the scanned mods. "
-                "Vanilla recipes are not scanned yet."
-            )
+            message = f"Recipe {recipe_id} was not found in the scanned mods"
+            if project.vanilla is None and recipe_id.startswith("minecraft:"):
+                message += (
+                    ". The Minecraft server jar was not found, so recipes of the game are missing "
+                    "(run info to see where it is looked for)"
+                )
+            raise ProjectError(message)
         mod, recipe_file = matches[0]
         if len(matches) > 1:
             jars = ", ".join(m.jar_path for m, _ in matches)
