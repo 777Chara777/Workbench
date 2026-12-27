@@ -1,0 +1,118 @@
+"""Read-only requests: parameters in, data out. The handler checks and wraps them."""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Callable
+from typing import Any
+
+from pydantic import BaseModel
+
+from protocol.items import ITEMS_SEARCH, ItemSearchData, ItemSearchParams, ItemSummary
+from protocol.tags import (
+    TAGS_LIST,
+    TAGS_SHOW,
+    TagEntryData,
+    TagFileData,
+    TagListData,
+    TagListParams,
+    TagRow,
+    TagShowData,
+    TagShowParams,
+    TagValue,
+)
+from rserver.sources.tags import canonical_folder
+from rserver.workspace.project import Project
+from rserver.workspace.queries import list_tags, show_tag, similar_tags
+
+
+class NotFoundError(Exception):
+    pass
+
+
+def _search_items(project: Project, params: ItemSearchParams) -> ItemSearchData:
+    catalog = project.catalog(params.lang)
+    found = catalog.search(params.query, namespace=params.namespace)
+    counts = Counter(item_id.partition(":")[0] for item_id in catalog.items)
+    return ItemSearchData(
+        total=len(found),
+        offset=params.offset,
+        limit=params.limit,
+        items=[
+            ItemSummary(
+                item_id=entry.item_id,
+                name=entry.name,
+                jar_path=entry.jar_path,
+                sources=list(entry.sources),
+                texture=entry.texture,
+            )
+            for entry in found[params.offset : params.offset + params.limit]
+        ],
+        namespaces=dict(counts),
+        warnings=[f"{w.path}: {w.message}" for w in catalog.warnings],
+    )
+
+
+def _list_tags(project: Project, params: TagListParams) -> TagListData:
+    found = list_tags(
+        project,
+        params.query,
+        folder=params.kind,
+        namespace=params.namespace,
+        only_problems=params.only_problems,
+    )
+    return TagListData(
+        total=len(found),
+        offset=params.offset,
+        limit=params.limit,
+        kind=canonical_folder(params.kind),
+        tags=[
+            TagRow(tag_id=t.tag_id, files=t.files, values=t.values, problems=t.problems)
+            for t in found[params.offset : params.offset + params.limit]
+        ],
+        kinds=project.tag_index.folders(),
+        warnings=list(project.tag_index.warnings),
+    )
+
+
+def _show_tag(project: Project, params: TagShowParams) -> TagShowData:
+    tag = show_tag(project, params.tag_id, folder=params.kind)
+    if tag is None:
+        message = (
+            f"Tag {params.tag_id.removeprefix('#')} was not found among the {params.kind} tags"
+        )
+        hints = similar_tags(project, params.tag_id, folder=params.kind)
+        if hints:
+            message += f". Did you mean {', '.join(hints)}?"
+        raise NotFoundError(message)
+    return TagShowData(
+        kind=tag.folder,
+        tag_id=tag.tag_id,
+        values=[TagValue(value=v, sources=list(s)) for v, s in sorted(tag.values.items())],
+        files=[
+            TagFileData(
+                source=file.source,
+                replace=file.replace,
+                entries=[
+                    TagEntryData(value=e.value, is_tag=e.is_tag, required=e.required)
+                    for e in file.entries
+                ],
+            )
+            for file in tag.files
+        ],
+        references=list(tag.references),
+        missing=list(tag.missing),
+        cycles=list(tag.cycles),
+        broken=list(tag.broken),
+        discarded=list(tag.discarded),
+        warnings=list(project.tag_index.warnings),
+    )
+
+
+ReadHandler = tuple[type[BaseModel], Callable[[Project, Any], BaseModel]]
+
+READ_REQUESTS: dict[str, ReadHandler] = {
+    ITEMS_SEARCH: (ItemSearchParams, _search_items),
+    TAGS_LIST: (TagListParams, _list_tags),
+    TAGS_SHOW: (TagShowParams, _show_tag),
+}

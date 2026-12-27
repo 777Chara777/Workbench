@@ -34,6 +34,7 @@ from protocol.recipes import (
     RecipeVersion,
 )
 from protocol.version import PROTOCOL_VERSION
+from rserver.api.read_handlers import READ_REQUESTS, NotFoundError
 from rserver.workspace.project import Project, ProjectError
 from rserver.workspace.queries import RecipeEntry, build_recipe_index
 from rserver.workspace.recipe_views import PartView, find_item_uses, view_recipe
@@ -227,6 +228,23 @@ def _handle_recipe_show(request: Request, state: ServerState) -> Response:
     return _ok(request, data.model_dump())
 
 
+def _handle_read(request: Request, state: ServerState) -> Response:
+    if state.project is None:
+        return _error(request, "no_modpack", "Send modpack.scan first")
+    model, answer = READ_REQUESTS[request.type]
+    try:
+        params = model.model_validate(request.payload)
+    except ValidationError as exc:
+        return _error(request, "invalid_payload", str(exc))
+    try:
+        data = answer(state.project, params)
+    except NotFoundError as exc:
+        return _error(request, "not_found", str(exc))
+    except ProjectError as exc:
+        return _error(request, "failed", str(exc))
+    return _ok(request, data.model_dump())
+
+
 def handle_request(request: Request, state: ServerState | None = None) -> Response:
     if state is None:
         state = ServerState()
@@ -242,4 +260,6 @@ def handle_request(request: Request, state: ServerState | None = None) -> Respon
         return _handle_recipe_find(request, state)
     if request.type == RECIPE_SHOW:
         return _handle_recipe_show(request, state)
+    if request.type in READ_REQUESTS:
+        return _handle_read(request, state)
     return _error(request, "unknown_request", f"Unknown request type: {request.type}")
