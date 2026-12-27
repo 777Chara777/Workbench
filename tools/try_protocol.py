@@ -1,6 +1,6 @@
 """Ask the protocol handler about an item on a real server. Reads only, writes nothing.
 
-Usage: uv run python tools/try_protocol.py <server folder> <item ID>
+Usage: uv run python tools/try_protocol.py <server folder> <item ID or --check>
 """
 
 from __future__ import annotations
@@ -29,6 +29,13 @@ def main() -> None:
     server, item = sys.argv[1:]
     state = ServerState()
     ask(state, "modpack.scan", modpack_path=server)
+    if item == "--check":
+        report = ask(state, "check.run")
+        print(f"recipe types: {len(report['types'])}, undescribed: {len(report['undescribed'])}")
+        for name in ("unknown_items", "unusable_tags", "missing_mods"):
+            print(f"{name}: {len(report[name])}")
+        print(f"guarded: {report['guarded']}, disabled: {report['disabled']}")
+        return
     shown: str | None = None
     for role in ("output", "input"):
         found = ask(state, "recipe.find", item=item, role=role, limit=10)

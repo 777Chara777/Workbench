@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from protocol.check import CHECK_RUN, CheckParams
 from protocol.items import ITEMS_SEARCH, ItemSearchData, ItemSearchParams, ItemSummary
 from protocol.server_info import (
     DATAPACKS_LIST,
@@ -33,7 +34,7 @@ from protocol.tags import (
     TagShowParams,
     TagValue,
 )
-from rserver.api import server_handlers
+from rserver.api import check_handlers, server_handlers
 from rserver.sources.tags import canonical_folder
 from rserver.workspace.project import Project
 from rserver.workspace.queries import list_tags, show_tag, similar_tags
@@ -128,6 +129,7 @@ READ_REQUESTS: dict[str, ReadHandler] = {
     ITEMS_SEARCH: (ItemSearchParams, _search_items),
     TAGS_LIST: (TagListParams, _list_tags),
     TAGS_SHOW: (TagShowParams, _show_tag),
+    CHECK_RUN: (CheckParams, check_handlers.run_check),
     INFO_GET: (InfoParams, server_handlers.info),
     DATAPACKS_LIST: (DatapacksParams, server_handlers.datapacks),
     PACK_LIST: (PackListParams, server_handlers.pack_list),
