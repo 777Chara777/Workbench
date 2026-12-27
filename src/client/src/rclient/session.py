@@ -6,7 +6,12 @@ from typing import Any
 
 from protocol.envelope import Request
 from protocol.modpack import MODPACK_SCAN, ModpackScanData
-from protocol.recipes import RECIPE_LIST, RecipeListData
+from protocol.recipes import (
+    RECIPE_LIST,
+    RECIPE_SHOW,
+    RecipeListData,
+    RecipeShowData,
+)
 from rclient.transport import OnProgress, Transport
 
 
@@ -34,3 +39,7 @@ class Session:
         self, filters: dict[str, Any], on_progress: OnProgress | None = None
     ) -> RecipeListData:
         return RecipeListData.model_validate(self._ask(RECIPE_LIST, filters, on_progress))
+
+    def show(self, recipe_id: str) -> RecipeShowData:
+        payload = {"recipe_id": recipe_id}
+        return RecipeShowData.model_validate(self._ask(RECIPE_SHOW, payload, None))

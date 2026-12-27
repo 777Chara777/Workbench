@@ -1,4 +1,4 @@
-"""The window: open a server folder and browse its recipes."""
+"""The window: open a server folder, browse its recipes, inspect one."""
 
 # dearpygui types its "with" blocks as returning an ID, which pyright rejects.
 # pyright: reportGeneralTypeIssues=false
@@ -11,7 +11,9 @@ from typing import Any
 import dearpygui.dearpygui as dpg
 
 from protocol.wire import Progress
+from rclient import inspector_view
 from rclient.browser import ANY, CHANGES, STATUSES, Browser, options
+from rclient.inspector import sheets
 from rclient.session import Session, SessionError
 from rclient.transport import TransportError
 
@@ -58,22 +60,25 @@ class App:
             dpg.add_separator()
             self._build_filters()
             with dpg.group(horizontal=True):
-                dpg.add_button(label="< Previous", callback=lambda: self.turn(-1))
-                dpg.add_button(label="Next >", callback=lambda: self.turn(1))
-                dpg.add_text("", tag="page", color=_MUTED)
-            with dpg.table(
-                tag="recipes",
-                header_row=True,
-                resizable=True,
-                row_background=True,
-                borders_innerV=True,
-                scrollY=True,
-                height=-30,
-                policy=dpg.mvTable_SizingStretchProp,
-            ):
-                for name, weight in zip(_COLUMNS, (4.0, 2.4, 0.9, 0.8, 2.4), strict=True):
-                    dpg.add_table_column(label=name, init_width_or_weight=weight)
-            dpg.add_text("", tag="selected")
+                with dpg.child_window(width=-500, border=False):
+                    with dpg.group(horizontal=True):
+                        dpg.add_button(label="< Previous", callback=lambda: self.turn(-1))
+                        dpg.add_button(label="Next >", callback=lambda: self.turn(1))
+                        dpg.add_text("", tag="page", color=_MUTED)
+                    with dpg.table(
+                        tag="recipes",
+                        header_row=True,
+                        resizable=True,
+                        row_background=True,
+                        borders_innerV=True,
+                        scrollY=True,
+                        height=-1,
+                        policy=dpg.mvTable_SizingStretchProp,
+                    ):
+                        for name, weight in zip(_COLUMNS, (3.0, 2.3, 1.4, 1.1, 1.6), strict=True):
+                            dpg.add_table_column(label=name, init_width_or_weight=weight)
+                with dpg.child_window(tag="details", horizontal_scrollbar=True):
+                    dpg.add_text("Select a recipe to inspect it.", color=_MUTED)
         if not self.remote:
             dpg.add_file_dialog(
                 tag="dialog",
@@ -133,6 +138,7 @@ class App:
         self.opened = False
         self.browser.reset()
         self._clear()
+        self._close_details()
         self._show_no_filters()
         try:
             scan = self.session.open(path, self.progressed)
@@ -167,7 +173,6 @@ class App:
     def _clear(self) -> None:
         dpg.delete_item("recipes", children_only=True, slot=1)
         dpg.set_value("page", "")
-        dpg.set_value("selected", "")
 
     def refresh(self) -> None:
         if not self.opened:
@@ -205,7 +210,19 @@ class App:
             cell = (dpg.get_item_children(row, 1) or [None])[0]
             if cell is not None:
                 dpg.set_value(cell, cell == sender)
-        dpg.set_value("selected", f"{recipe.recipe_id}  -  {recipe.source}")
+        self.inspect(recipe.recipe_id)
+
+    def inspect(self, recipe_id: str) -> None:
+        try:
+            data = self.session.show(recipe_id)
+        except (SessionError, TransportError) as exc:
+            self._say(str(exc), _ERROR)
+            return
+        inspector_view.draw("details", data.recipe_id, sheets(data.versions))
+
+    def _close_details(self) -> None:
+        dpg.delete_item("details", children_only=True)
+        dpg.add_text("Select a recipe to inspect it.", parent="details", color=_MUTED)
 
     def run(self) -> None:
         dpg.create_context()
