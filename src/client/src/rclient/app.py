@@ -1,19 +1,21 @@
-"""The window: open a server folder, browse its recipes, inspect one."""
+"""The window: browse recipes, then follow links between recipes, items and tags."""
 
 # dearpygui types its "with" blocks as returning an ID, which pyright rejects.
 # pyright: reportGeneralTypeIssues=false
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import dearpygui.dearpygui as dpg
 
 from protocol.wire import Progress
-from rclient import inspector_view
 from rclient.browser import ANY, CHANGES, STATUSES, Browser, options
+from rclient.history import History, Page
 from rclient.inspector import sheets
+from rclient.inspector_view import Panel
 from rclient.session import Session, SessionError
 from rclient.transport import TransportError
 
@@ -37,6 +39,8 @@ class App:
         self.remote = remote  # the address of "server serve"; it has its own folder
         self.browser = Browser()
         self.opened = False
+        self.history = History()
+        self.panel = Panel("page-body", self.visit)
 
     def build(self) -> None:
         with dpg.window(tag="main"):
@@ -77,8 +81,12 @@ class App:
                     ):
                         for name, weight in zip(_COLUMNS, (3.0, 2.3, 1.4, 1.1, 1.6), strict=True):
                             dpg.add_table_column(label=name, init_width_or_weight=weight)
-                with dpg.child_window(tag="details", horizontal_scrollbar=True):
-                    dpg.add_text("Select a recipe to inspect it.", color=_MUTED)
+                with dpg.child_window(tag="details"):
+                    with dpg.group(horizontal=True):
+                        dpg.add_button(label="< Back", callback=lambda: self.move(-1))
+                        dpg.add_button(label="Forward >", callback=lambda: self.move(1))
+                    with dpg.child_window(tag="page-body", border=False, horizontal_scrollbar=True):
+                        dpg.add_text("Select a recipe to inspect it.", color=_MUTED)
         if not self.remote:
             dpg.add_file_dialog(
                 tag="dialog",
@@ -210,19 +218,43 @@ class App:
             cell = (dpg.get_item_children(row, 1) or [None])[0]
             if cell is not None:
                 dpg.set_value(cell, cell == sender)
-        self.inspect(recipe.recipe_id)
+        self.visit(Page("recipe", recipe.recipe_id))
 
-    def inspect(self, recipe_id: str) -> None:
-        try:
-            data = self.session.show(recipe_id)
-        except (SessionError, TransportError) as exc:
-            self._say(str(exc), _ERROR)
+    def visit(self, page: Page) -> None:
+        self.history.visit(page)
+        self.show_page()
+
+    def move(self, steps: int) -> None:
+        if self.history.move(steps):
+            self.show_page()
+
+    def show_page(self) -> None:
+        page = self.history.current
+        if page is None:
             return
-        inspector_view.draw("details", data.recipe_id, sheets(data.versions))
+        dpg.delete_item("page-body", children_only=True)
+        self.panel.message("Loading...")
+        try:
+            if page.kind == "recipe":
+                data = self.session.show(page.target)
+                draw = partial(self.panel.recipe, data.recipe_id, sheets(data.versions))
+            elif page.kind == "item":
+                made = self.session.find(page.target, "output")
+                used = self.session.find(page.target, "input")
+                draw = partial(self.panel.item, made, used)
+            else:
+                tag = self.session.tag(page.target, page.folder)
+                draw = partial(self.panel.tag, tag)
+        except (SessionError, TransportError) as exc:
+            draw = partial(self.panel.message, str(exc), _ERROR)
+        dpg.delete_item("page-body", children_only=True)
+        dpg.set_y_scroll("page-body", 0)
+        draw()
 
     def _close_details(self) -> None:
-        dpg.delete_item("details", children_only=True)
-        dpg.add_text("Select a recipe to inspect it.", parent="details", color=_MUTED)
+        self.history.clear()
+        dpg.delete_item("page-body", children_only=True)
+        dpg.add_text("Select a recipe to inspect it.", parent="page-body", color=_MUTED)
 
     def run(self) -> None:
         dpg.create_context()

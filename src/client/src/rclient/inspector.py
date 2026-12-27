@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from protocol.recipes import RecipeField, RecipePart, RecipeVersion
+from rclient.history import Page
 
 _ID_KEYS = ("item", "tag", "fluid", "fluidTag")
 _GRID_WITH_NAMES = 3  # wider patterns show symbols only
@@ -16,12 +17,20 @@ _GRID_WITH_NAMES = 3  # wider patterns show symbols only
 class Slot:
     label: str  # the field, such as "Results"
     text: str
+    links: tuple[Page, ...] = ()  # where a click on the text leads; several for alternatives
 
 
 @dataclass(frozen=True, slots=True)
 class Cell:
     text: str
     full: str  # for the tooltip, empty for an empty cell
+    links: tuple[Page, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    title: str
+    slots: tuple[Slot, ...]
 
 
 @dataclass
@@ -29,7 +38,7 @@ class PartSheet:
     title: str
     inputs: list[Slot] = field(default_factory=list)
     grid: list[list[Cell]] = field(default_factory=list)
-    steps: list[str] = field(default_factory=list)
+    steps: list[Step] = field(default_factory=list)
     outputs: list[Slot] = field(default_factory=list)
     parameters: list[Slot] = field(default_factory=list)
     conditions: list[str] = field(default_factory=list)
@@ -70,13 +79,47 @@ def stack_text(entry: Any) -> str:
     return " ".join([text, *(f"{k}={_dump(entry[k])}" for k in rest)])
 
 
+def links_of(entry: Any) -> tuple[Page, ...]:
+    """The pages a stack refers to."""
+    if isinstance(entry, list):
+        return tuple(page for one in entry for page in links_of(one))
+    if isinstance(entry, str):
+        return (Page("item", entry),) if ":" in entry else ()
+    if not isinstance(entry, dict):
+        return ()
+    for key, kind, folder in (
+        ("item", "item", ""),
+        ("fluid", "item", ""),
+        ("tag", "tag", "items"),
+        ("fluidTag", "tag", "fluids"),
+    ):
+        if isinstance(entry.get(key), str):
+            return (Page(kind, entry[key], folder),)
+    return ()
+
+
+def _slot(label: str, entry: Any) -> Slot:
+    return Slot(label, stack_text(entry), links_of(entry))
+
+
+def _step(number: int, step: Any) -> Step:
+    if not isinstance(step, dict):
+        return Step(f"{number}. {_dump(step)}", ())
+    slots: list[Slot] = []
+    for name, label in (("ingredients", "In"), ("results", "Out")):
+        entries = step.get(name)
+        if isinstance(entries, list):
+            slots.extend(_slot(label, entry) for entry in entries)
+    return Step(f"{number}. {step.get('type', 'step')}", tuple(slots))
+
+
 def _slots(spec: RecipeField) -> list[Slot]:
     value = spec.value
     if spec.kind == "keyed_stacks" and isinstance(value, dict):
-        return [Slot(symbol, stack_text(one)) for symbol, one in value.items()]
+        return [_slot(symbol, one) for symbol, one in value.items()]
     if spec.kind == "stacks" and isinstance(value, list):
-        return [Slot(spec.label, stack_text(one)) for one in value]
-    return [Slot(spec.label, stack_text(value))]
+        return [_slot(spec.label, one) for one in value]
+    return [_slot(spec.label, value)]
 
 
 def _grid(rows: list[Any], keys: dict[str, Any]) -> list[list[Cell]]:
@@ -89,8 +132,9 @@ def _grid(rows: list[Any], keys: dict[str, Any]) -> list[list[Cell]]:
                 line.append(Cell("", ""))
                 continue
             full = stack_text(keys[symbol]) if symbol in keys else f"{symbol} is not in the key"
-            short = full.rsplit(":", 1)[-1] if width <= _GRID_WITH_NAMES else symbol
-            line.append(Cell(short, full))
+            tag = "#" if full.startswith("#") else ""
+            short = tag + full.rsplit(":", 1)[-1] if width <= _GRID_WITH_NAMES else symbol
+            line.append(Cell(short, full, links_of(keys.get(symbol))))
         cells.append(line)
     return cells
 
@@ -105,7 +149,7 @@ def _part(part: RecipePart) -> PartSheet:
         if spec.kind == "pattern" and isinstance(spec.value, list):
             sheet.grid = _grid(spec.value, keys if isinstance(keys, dict) else {})
         elif spec.kind == "steps" and isinstance(spec.value, list):
-            sheet.steps = [_dump(step) for step in spec.value]
+            sheet.steps = [_step(n, step) for n, step in enumerate(spec.value, 1)]
         elif spec.role == "input":
             sheet.inputs.extend(_slots(spec))
         elif spec.role in ("output", "intermediate"):

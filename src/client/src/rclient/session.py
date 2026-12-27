@@ -7,11 +7,14 @@ from typing import Any
 from protocol.envelope import Request
 from protocol.modpack import MODPACK_SCAN, ModpackScanData
 from protocol.recipes import (
+    RECIPE_FIND,
     RECIPE_LIST,
     RECIPE_SHOW,
+    RecipeFindData,
     RecipeListData,
     RecipeShowData,
 )
+from protocol.tags import TAGS_SHOW, TagShowData
 from rclient.transport import OnProgress, Transport
 
 
@@ -43,3 +46,11 @@ class Session:
     def show(self, recipe_id: str) -> RecipeShowData:
         payload = {"recipe_id": recipe_id}
         return RecipeShowData.model_validate(self._ask(RECIPE_SHOW, payload, None))
+
+    def find(self, item: str, role: str) -> RecipeFindData:
+        payload = {"item": item, "role": role, "limit": 100}
+        return RecipeFindData.model_validate(self._ask(RECIPE_FIND, payload, None))
+
+    def tag(self, tag_id: str, folder: str) -> TagShowData:
+        payload = {"tag_id": tag_id, "kind": folder}
+        return TagShowData.model_validate(self._ask(TAGS_SHOW, payload, None))
