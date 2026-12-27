@@ -14,7 +14,7 @@ class InfoParams(BaseModel):
 class FolderData(BaseModel):
     origin: str
     path: str
-    files: int | None 
+    files: int | None
 
 
 class InfoData(BaseModel):

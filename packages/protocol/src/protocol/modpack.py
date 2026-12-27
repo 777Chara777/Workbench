@@ -9,6 +9,7 @@ class ModpackScanParams(BaseModel):
     mc_version: str | None = None
     vanilla_jar: str | None = None
 
+
 class ModSummary(BaseModel):
     jar_path: str
     mod_id: str | None
