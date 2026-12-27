@@ -21,6 +21,7 @@ from rserver.sources.assets import ItemCatalog
 from rserver.sources.suggest import Suggestion, suggest_items
 from rserver.versions import VersionProfile
 from rserver.workspace.export import disable_style_for, export_overlay
+from rserver.workspace.names import is_resource_id
 from rserver.workspace.overlay import Disabled, Override, ResourceKey
 from rserver.workspace.project import PackSession, Project, ProjectError, pack_format_warning
 
@@ -39,6 +40,12 @@ class DisableResult:
     problems: tuple[str, ...]
 
 
+def _check_ids(*resource_ids: str) -> None:
+    for resource_id in resource_ids:
+        if not is_resource_id(resource_id):
+            raise ProjectError(f"{resource_id!r} is not an ID like mod:name")
+
+
 def disable_recipes(
     project: Project,
     pack_name: str,
@@ -46,7 +53,9 @@ def disable_recipes(
     *,
     force: bool = False,
     loader: str | None = None,
+    dry_run: bool = False,
 ) -> DisableResult:
+    _check_ids(*recipe_ids)
     session = project.open_pack(pack_name)
     profile = project.profile
     warning = pack_format_warning(session, profile)
@@ -73,7 +82,7 @@ def disable_recipes(
         changed.append(recipe_id)
 
     written: tuple[Path, ...] = ()
-    if changed:
+    if changed and not dry_run:
         style = disable_style_for(chosen_loader)
         written = export_overlay(session.overlay, session.directory, profile, style).written
         project.refresh()
@@ -101,8 +110,11 @@ class RestoreResult:
     problems: tuple[str, ...]
 
 
-def restore_recipes(project: Project, pack_name: str, recipe_ids: list[str]) -> RestoreResult:
+def restore_recipes(
+    project: Project, pack_name: str, recipe_ids: list[str], *, dry_run: bool = False
+) -> RestoreResult:
     """Bring recipes back: their files are removed from the datapack."""
+    _check_ids(*recipe_ids)
     session = project.open_pack(pack_name, must_exist=True)
     profile = project.profile
     warning = pack_format_warning(session, profile)
@@ -118,7 +130,7 @@ def restore_recipes(project: Project, pack_name: str, recipe_ids: list[str]) -> 
         changed.append(recipe_id)
 
     deleted: tuple[Path, ...] = ()
-    if changed:
+    if changed and not dry_run:
         deleted = export_overlay(
             session.overlay, session.directory, profile, "empty_object"
         ).deleted
@@ -165,6 +177,7 @@ def edit_recipe(
     loader: str | None = None,
 ) -> EditResult:
     """Change fields of a recipe in a copy of it, keeping every other field as it is."""
+    _check_ids(recipe_id)
     session = project.open_pack(pack_name)
     profile = project.profile
     warning = pack_format_warning(session, profile)

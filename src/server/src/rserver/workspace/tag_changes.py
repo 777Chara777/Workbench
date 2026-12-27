@@ -18,6 +18,7 @@ from rserver.recipes.editing import json_diff
 from rserver.sources.suggest import suggest_ids, suggest_items
 from rserver.sources.tags import ResolvedTag, TagEntry, TagFile, canonical_folder, parse_tag
 from rserver.workspace.export import export_overlay
+from rserver.workspace.names import is_resource_id
 from rserver.workspace.overlay import Override, ResourceKey
 from rserver.workspace.project import Project, ProjectError, pack_format_warning
 
@@ -53,6 +54,13 @@ class TagChange:
     problems: tuple[str, ...]
 
 
+def _tag_id(text: str) -> str:
+    tag_id = text.removeprefix("#")
+    if not is_resource_id(tag_id):
+        raise ProjectError(f"{text!r} is not a tag ID like mod:name")
+    return tag_id
+
+
 def add_to_tag(
     project: Project,
     tag_id: str,
@@ -63,7 +71,7 @@ def add_to_tag(
     dry_run: bool = False,
 ) -> TagChange:
     """Add items (``mod:item``) or other tags (``#mod:tag``) to a tag, in a datapack."""
-    tag_id = tag_id.removeprefix("#")
+    tag_id = _tag_id(tag_id)
     folder = canonical_folder(folder)
     wanted = _normalize(members)
     session = project.open_pack(pack_name)
@@ -143,7 +151,7 @@ def remove_from_tag(
     What only this datapack added is simply taken out of its file. What mods or other packs give
     can only be dropped by writing the whole tag again with ``"replace": true``.
     """
-    tag_id = tag_id.removeprefix("#")
+    tag_id = _tag_id(tag_id)
     folder = canonical_folder(folder)
     wanted = _normalize(members)
     session = project.open_pack(pack_name)

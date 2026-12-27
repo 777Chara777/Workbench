@@ -20,9 +20,8 @@ from protocol.check import (
     UnusableTag,
 )
 from rserver.integrations.check import CheckReport
-from rserver.sources.assets import ItemCatalog
 from rserver.sources.suggest import suggest_items
-from rserver.workspace.changes import FixedRecipe, apply_item_fixes
+from rserver.workspace.changes import FixedRecipe, FixOutcome, apply_item_fixes
 from rserver.workspace.project import Project
 from rserver.workspace.queries import check_project, similar_tags
 
@@ -65,17 +64,7 @@ def _unusable_tags(project: Project, report: CheckReport) -> list[UnusableTag]:
     ]
 
 
-def _fix_preview(
-    project: Project, report: CheckReport, catalog: ItemCatalog, params: CheckParams
-) -> FixPreview:
-    outcome = apply_item_fixes(
-        project,
-        report,
-        catalog,
-        unsafe=params.unsafe_fixes,
-        dry_run=True,
-        pack_name=params.pack,
-    )
+def describe_fixes(outcome: FixOutcome) -> FixPreview:
     preview = FixPreview(
         fixes=[
             ItemFixData(item_id=f.item_id, replacement=f.replacement, reason=f.reason, safe=f.safe)
@@ -137,7 +126,16 @@ def run_check(project: Project, params: CheckParams) -> CheckData:
         guarded=report.guarded,
         disabled=report.disabled,
         unreadable=report.unreadable,
-        fix_preview=_fix_preview(project, report, catalog, params)
+        fix_preview=describe_fixes(
+            apply_item_fixes(
+                project,
+                report,
+                catalog,
+                unsafe=params.unsafe_fixes,
+                dry_run=True,
+                pack_name=params.pack,
+            )
+        )
         if params.fix_preview and catalog
         else None,
     )

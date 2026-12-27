@@ -27,6 +27,7 @@ from rserver.sources.vanilla import VanillaJar, find_vanilla, vanilla_item_ids
 from rserver.versions import PROFILES, VersionProfile
 from rserver.workspace.detect import detect_loader, detect_minecraft_version, find_world_name
 from rserver.workspace.loader import load_overlay
+from rserver.workspace.names import is_pack_name
 from rserver.workspace.overlay import Overlay
 
 
@@ -229,6 +230,8 @@ class Project:
 
     def open_pack(self, name: str, *, must_exist: bool = False) -> PackSession:
         """Open a datapack for changes. A pack that does not exist yet starts empty."""
+        if not is_pack_name(name):
+            raise ProjectError(f"{name!r} is not a datapack folder name")
         existing = self.find_pack(name)
         overlay = Overlay()
         problems: list[str] = []
