@@ -85,6 +85,18 @@ def _entry_for(project: Project, recipe_id: str, source: str, data: Any) -> Reci
     return RecipeEntry(recipe_id, source, kind, "issues" if issues else "clean", issues)
 
 
+def installed_namespaces(
+    project: Project, catalog: ItemCatalog, extra: tuple[str, ...] = ()
+) -> frozenset[str]:
+    """Namespaces that something on the server provides, as far as it can be seen."""
+    return frozenset(
+        {"minecraft", *extra}
+        | {item_id.partition(":")[0] for item_id in catalog.items}
+        | {mod.mod_id for mod in project.scan.mods if mod.mod_id}
+        | read_known_items(project.known_items_file)[1]
+    )
+
+
 @dataclass
 class CheckOutcome:
     report: CheckReport
@@ -125,12 +137,7 @@ def check_project(
     tags = TagChecker(project.tag_index)
     installed = None
     if catalog is not None:
-        installed = frozenset(
-            {"minecraft", *skip_namespaces}
-            | {item_id.partition(":")[0] for item_id in catalog.items}
-            | {mod.mod_id for mod in project.scan.mods if mod.mod_id}
-            | read_known_items(project.known_items_file)[1]
-        )
+        installed = installed_namespaces(project, catalog, skip_namespaces)
     report = check_recipes(items, project.registry, only_type, catalog, tags, installed)
     warnings.extend(project.tag_index.warnings)
     return CheckOutcome(report, catalog, warnings)
