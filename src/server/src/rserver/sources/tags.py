@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from rserver.progress import track
 from rserver.sources.archives import open_jar
 from rserver.sources.datapack import DatapackInfo
 from rserver.sources.modpack import ModInfo
@@ -315,7 +316,7 @@ def scan_tags(
     mods = list(mods)
     index.vanilla_scanned = any(mod.loader == "vanilla" for mod in mods)
     layer = 0
-    for mod in mods:
+    for mod in track(mods, "Reading tags"):
         layer += 1
         try:
             with open_jar(root, mod.jar_path) as archive:

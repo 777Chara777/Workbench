@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from rserver.versions import VersionProfile
-from rserver.workspace.names import is_resource_id
+from rserver.workspace.names import is_folder, is_resource_id
 from rserver.workspace.overlay import Overlay, Override, ResourceKey
 
 DisableStyle = Literal["fabric_false", "empty_object"]
@@ -33,6 +33,8 @@ def disabled_recipe_json(style: DisableStyle) -> dict[str, Any]:
 
 def resource_file(pack_dir: Path, profile: VersionProfile, key: ResourceKey) -> Path:
     """Where a recipe or a tag is stored in a datapack, written the way this version does it."""
+    if key.kind == "tag" and not is_folder(key.folder):
+        raise ValueError(f"{key.folder!r} is not a kind of tag")
     if not is_resource_id(key.id):
         raise ValueError(f"{key.id!r} is not a resource ID")
     namespace, _, path = key.id.partition(":")

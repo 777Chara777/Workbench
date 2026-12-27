@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from rserver.integrations.check import CheckReport, check_recipe, check_recipes
 from rserver.integrations.tag_check import TagChecker
+from rserver.progress import track
 from rserver.recipes.datapack_state import is_disabled
 from rserver.recipes.search import SearchHit, recipe_type, search_recipe, unwrap
 from rserver.sources.assets import ItemCatalog
@@ -65,7 +66,7 @@ def search_recipes(
 def build_recipe_index(project: Project) -> list[RecipeEntry]:
     """Every recipe once, as the game is expected to see it, and how it checks out."""
     entries: list[RecipeEntry] = []
-    for recipe in effective_recipes(project):
+    for recipe in track(effective_recipes(project), "Indexing recipes", every=250):
         entry = _entry_for(project, recipe.recipe_id, recipe.source, recipe.data)
         kind = entry.recipe_type
         if recipe.change == "disabled" and isinstance(recipe.mod_data, dict):

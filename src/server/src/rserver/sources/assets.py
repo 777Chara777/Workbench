@@ -19,6 +19,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from rserver.progress import track
 from rserver.sources.archives import open_jar
 from rserver.sources.modpack import ModpackScanResult, ScanWarning
 
@@ -95,7 +96,7 @@ def scan_assets(scan: ModpackScanResult, lang: str = DEFAULT_LANG) -> ItemCatalo
     drafts: dict[str, _Draft] = {}
     textures: dict[str, str] = {}
     warnings: list[ScanWarning] = []
-    for mod in scan.mods:
+    for mod in track(scan.mods, "Reading item names"):
         try:
             with open_jar(root, mod.jar_path) as archive:
                 _read_jar(archive, mod.jar_path, lang, drafts, textures, warnings)

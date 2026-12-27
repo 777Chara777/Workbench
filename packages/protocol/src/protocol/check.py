@@ -1,5 +1,3 @@
-from typing import Self
-
 from pydantic import BaseModel, Field, model_validator
 
 CHECK_RUN = "check.run"
@@ -14,7 +12,7 @@ class CheckParams(BaseModel):
     pack: str = "workbench"  # datapack that would override recipes of mods
 
     @model_validator(mode="after")
-    def _fixes_need_assets(self) -> Self:
+    def _fixes_need_assets(self) -> "CheckParams":
         if self.fix_preview and not self.use_assets:
             raise ValueError("fix_preview needs the item catalog, so use_assets must be true")
         if self.unsafe_fixes and not self.fix_preview:

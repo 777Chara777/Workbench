@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
@@ -33,17 +34,37 @@ from protocol.recipes import (
     RecipeSummary,
     RecipeVersion,
 )
+from protocol.server_info import INTEGRATIONS_VALIDATE
 from protocol.version import PROTOCOL_VERSION
 from rserver.api.change_handlers import CHANGE_REQUESTS
 from rserver.api.read_handlers import READ_REQUESTS, NotFoundError
+from rserver.progress import Report, reporting
 from rserver.workspace.project import Project, ProjectError
 from rserver.workspace.queries import RecipeEntry, build_recipe_index
 from rserver.workspace.recipe_views import PartView, find_item_uses, view_recipe
 
 
 @dataclass
+class ServedFolder:
+    """The one server folder a network server works on, chosen when it was started."""
+
+    path: str
+    world: str | None = None
+    mc_version: str | None = None
+    vanilla_jar: str | None = None
+
+    def allows(self, params: ModpackScanParams) -> bool:
+        if params.world is not None or params.vanilla_jar is not None:
+            return False
+        asked = params.modpack_path
+        return asked == "" or Path(asked).resolve() == Path(self.path).resolve()
+
+
+@dataclass
 class ServerState:
     """What the server remembers between requests."""
+
+    served: ServedFolder | None = None  # None: in-process, any folder may be asked for
 
     project: Project | None = None
     index: list[RecipeEntry] | None = None  # built when the recipes are first asked for
@@ -68,6 +89,16 @@ def _handle_scan(request: Request, state: ServerState) -> Response:
     except ValidationError as exc:
         return _error(request, "invalid_payload", str(exc))
 
+    served = state.served
+    if served is not None:
+        if not served.allows(params):
+            return _error(request, "forbidden", "This server works only on the folder it serves")
+        params = ModpackScanParams(
+            modpack_path=served.path,
+            world=served.world,
+            mc_version=params.mc_version or served.mc_version,
+            vanilla_jar=served.vanilla_jar,
+        )
     try:
         project = Project.open(
             params.modpack_path,
@@ -254,13 +285,22 @@ def _handle_table(request: Request, state: ServerState) -> Response:
     return _ok(request, data.model_dump())
 
 
-def handle_request(request: Request, state: ServerState | None = None) -> Response:
+def handle_request(
+    request: Request, state: ServerState | None = None, progress: Report | None = None
+) -> Response:
+    with reporting(progress):
+        return _dispatch(request, state)
+
+
+def _dispatch(request: Request, state: ServerState | None) -> Response:
     if state is None:
         state = ServerState()
     if request.protocol_version != PROTOCOL_VERSION:
         return _error(request, "version_mismatch", f"Server supports protocol {PROTOCOL_VERSION}")
     if request.type == "ping":
         return _ok(request, {"server_protocol_version": PROTOCOL_VERSION})
+    if request.type == INTEGRATIONS_VALIDATE and state.served is not None:
+        return _error(request, "forbidden", "Files can be validated only in-process")
     if request.type == MODPACK_SCAN:
         return _handle_scan(request, state)
     if request.type == RECIPE_LIST:

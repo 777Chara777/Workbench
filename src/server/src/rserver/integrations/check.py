@@ -16,6 +16,7 @@ from typing import Any, Literal
 from rserver.integrations.model import ID_KEYS, FieldSpec, RecipeTypeSpec
 from rserver.integrations.registry import IntegrationRegistry
 from rserver.integrations.tag_check import TAG_KEYS, TagChecker
+from rserver.progress import track
 from rserver.recipes.datapack_state import is_disabled
 from rserver.recipes.search import unwrap
 from rserver.sources.assets import ItemCatalog
@@ -374,7 +375,7 @@ def check_recipes(
 ) -> CheckReport:
     """``items`` are (recipe ID, source, JSON). Problems are grouped by where they occur."""
     report = CheckReport()
-    for recipe_id, source, data in items:
+    for recipe_id, source, data in track(items, "Checking recipes", every=250):
         if not isinstance(data, dict):
             report.unreadable += 1
             continue

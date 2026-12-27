@@ -13,6 +13,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from rserver.progress import track
+
 
 @dataclass(frozen=True, slots=True)
 class RecipeFile:
@@ -93,7 +95,8 @@ def scan_modpack(modpack_path: str | Path) -> ModpackScanResult:
 
     mods: list[ModInfo] = []
     warnings: list[ScanWarning] = []
-    for jar_path in sorted(mods_dir.glob("*.jar"), key=lambda path: path.name.lower()):
+    jars = sorted(mods_dir.glob("*.jar"), key=lambda path: path.name.lower())
+    for jar_path in track(jars, "Scanning mods"):
         try:
             mods.append(_scan_jar(jar_path, root))
         except (OSError, ValueError, zipfile.BadZipFile, RuntimeError) as exc:

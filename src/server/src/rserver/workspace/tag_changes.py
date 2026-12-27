@@ -18,7 +18,7 @@ from rserver.recipes.editing import json_diff
 from rserver.sources.suggest import suggest_ids, suggest_items
 from rserver.sources.tags import ResolvedTag, TagEntry, TagFile, canonical_folder, parse_tag
 from rserver.workspace.export import export_overlay
-from rserver.workspace.names import is_resource_id
+from rserver.workspace.names import is_folder, is_resource_id
 from rserver.workspace.overlay import Override, ResourceKey
 from rserver.workspace.project import Project, ProjectError, pack_format_warning
 
@@ -61,6 +61,12 @@ def _tag_id(text: str) -> str:
     return tag_id
 
 
+def _folder(name: str) -> str:
+    if not is_folder(name):
+        raise ProjectError(f"{name!r} is not a kind of tag")
+    return canonical_folder(name)
+
+
 def add_to_tag(
     project: Project,
     tag_id: str,
@@ -72,7 +78,7 @@ def add_to_tag(
 ) -> TagChange:
     """Add items (``mod:item``) or other tags (``#mod:tag``) to a tag, in a datapack."""
     tag_id = _tag_id(tag_id)
-    folder = canonical_folder(folder)
+    folder = _folder(folder)
     wanted = _normalize(members)
     session = project.open_pack(pack_name)
     profile = project.profile
@@ -152,7 +158,7 @@ def remove_from_tag(
     can only be dropped by writing the whole tag again with ``"replace": true``.
     """
     tag_id = _tag_id(tag_id)
-    folder = canonical_folder(folder)
+    folder = _folder(folder)
     wanted = _normalize(members)
     session = project.open_pack(pack_name)
     profile = project.profile

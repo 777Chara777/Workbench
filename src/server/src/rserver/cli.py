@@ -8,11 +8,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from protocol.wire import DEFAULT_PORT
+from rserver.api.handler import ServedFolder
+from rserver.api.network import WorkbenchServer
 from rserver.integrations.check import CheckReport, Issue
 from rserver.integrations.describe import render_recipe
 from rserver.integrations.loader import (
@@ -745,6 +749,27 @@ def _add_pack_options(
         parser.add_argument("--mc-version", help="Overrides version detection")
 
 
+def _cmd_serve(args: argparse.Namespace) -> int:
+    token = args.token or os.environ.get("WORKBENCH_TOKEN")
+    if not Path(args.server, "mods").is_dir():
+        raise CliError(f"No 'mods' folder in {args.server}")
+    served = ServedFolder(
+        str(Path(args.server).resolve()), args.world, args.mc_version, _VANILLA_JAR
+    )
+    try:
+        server = WorkbenchServer(served, args.host, args.port, token)
+    except (ValueError, OSError) as exc:
+        raise CliError(f"Cannot listen on {args.host}:{args.port}: {exc}") from exc
+    with server:
+        protected = "token required" if token else "no token"
+        print(f"Serving {served.path} on {args.host}:{args.port} ({protected}). Ctrl+C stops.")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("Stopped.")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Minecraft Recipe Workbench server")
     parser.add_argument(
@@ -752,6 +777,16 @@ def _build_parser() -> argparse.ArgumentParser:
         help="The Minecraft server JAR, if it is not found by itself (goes before the command)",
     )
     subparsers = parser.add_subparsers(dest="command")
+
+    serve = subparsers.add_parser("serve", help="Answer protocol requests over the network")
+    serve.add_argument("server", help="Path to the server directory")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=DEFAULT_PORT)
+    serve.add_argument(
+        "--token", help="Required from clients (or set WORKBENCH_TOKEN); needed beyond localhost"
+    )
+    serve.add_argument("--world", help="World folder (default: server.properties)")
+    serve.add_argument("--mc-version", help="Overrides version detection")
 
     scan = subparsers.add_parser("scan", help="Scan a modpack's mods directory")
     scan.add_argument("modpack", help="Path to the Minecraft modpack directory")
@@ -915,6 +950,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 _COMMANDS = {
+    "serve": _cmd_serve,
     "scan": _cmd_scan,
     "info": _cmd_info,
     "tags": _cmd_tags,
