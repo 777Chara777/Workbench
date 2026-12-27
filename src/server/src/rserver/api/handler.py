@@ -101,6 +101,8 @@ def _matches(entry: RecipeEntry, params: RecipeListParams) -> bool:
         return False
     if params.status is not None and entry.status != params.status:
         return False
+    if params.change is not None and entry.change != params.change:
+        return False
     return not (params.query and params.query.lower() not in entry.recipe_id.lower())
 
 
@@ -127,6 +129,9 @@ def _handle_recipe_list(request: Request, state: ServerState) -> Response:
                 recipe_type=e.recipe_type,
                 status=e.status,
                 issue_count=e.issue_count,
+                change=e.change,
+                mod_source=e.mod_source,
+                packs=list(e.packs),
             )
             for e in page
         ],
@@ -159,6 +164,9 @@ def _handle_recipe_find(request: Request, state: ServerState) -> Response:
                     RecipeMention(role=m.role, path=m.path, value=m.value, via_tag=via_tag)
                     for m, via_tag in zip(hit.mentions, through, strict=True)
                 ],
+                change=uses.recipes[hit.recipe_id].change,
+                mod_source=uses.recipes[hit.recipe_id].mod_source,
+                packs=list(uses.recipes[hit.recipe_id].packs),
             )
             for hit, through in uses.hits[params.offset : params.offset + params.limit]
         ],

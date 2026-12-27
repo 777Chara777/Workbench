@@ -10,6 +10,7 @@ from rserver.integrations.model import FieldSpec, Integration, RecipeTypeSpec
 from rserver.integrations.tag_check import TagChecker
 from rserver.recipes.datapack_state import is_disabled
 from rserver.recipes.search import Mention, SearchHit, find_mentions, recipe_type, unwrap
+from rserver.workspace.effective import EffectiveRecipe, effective_recipes
 from rserver.workspace.project import Project
 from rserver.workspace.queries import installed_namespaces
 
@@ -19,6 +20,7 @@ class ItemUses:
     item: str
     tags: tuple[str, ...]  # item tags that hold it
     hits: list[tuple[SearchHit, tuple[bool, ...]]]  # per mention: was it found through a tag
+    recipes: dict[str, EffectiveRecipe]  # by recipe ID, for the hits
 
 
 def find_item_uses(
@@ -39,7 +41,8 @@ def find_item_uses(
         )
 
     hits: list[tuple[SearchHit, tuple[bool, ...]]] = []
-    for recipe in project.iter_recipes(include_shadowed=False):
+    recipes: dict[str, EffectiveRecipe] = {}
+    for recipe in effective_recipes(project):
         if not isinstance(recipe.data, dict):
             continue
         kind = recipe_type(recipe.data)
@@ -59,8 +62,8 @@ def find_item_uses(
             mentions = tuple(mention for mention, _ in found)
             hit = SearchHit(recipe.recipe_id, kind, recipe.source, mentions)
             hits.append((hit, tuple(through for _, through in found)))
-    hits.sort(key=lambda row: (row[0].recipe_id, row[0].source))
-    return ItemUses(wanted, tags, hits)
+            recipes[recipe.recipe_id] = recipe
+    return ItemUses(wanted, tags, hits, recipes)
 
 
 @dataclass(frozen=True, slots=True)

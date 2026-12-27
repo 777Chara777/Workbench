@@ -56,14 +56,13 @@ def test_a_file_that_is_not_an_object_counts_as_having_issues(modpack) -> None:
     assert _statuses(Project.open(modpack.root)) == {"create:pressing/list": (None, "issues", 1)}
 
 
-def test_the_index_is_sorted_and_lists_every_source(modpack) -> None:
+def test_the_index_is_sorted_and_has_one_entry_per_recipe(modpack) -> None:
     modpack.add_mod("create", {"create:pressing/b": CLEAN, "create:pressing/a": CLEAN})
     modpack.add_datapack("tweaks", {"create:pressing/a": BROKEN})
 
     entries = build_recipe_index(Project.open(modpack.root))
 
     assert [(e.recipe_id, e.source.startswith("pack "), e.status) for e in entries] == [
-        ("create:pressing/a", False, "clean"),
         ("create:pressing/a", True, "issues"),
         ("create:pressing/b", False, "clean"),
     ]

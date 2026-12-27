@@ -14,6 +14,7 @@ from rserver.recipes.search import SearchHit, recipe_type, search_recipe, unwrap
 from rserver.sources.assets import ItemCatalog
 from rserver.sources.suggest import suggest_ids
 from rserver.sources.tags import ResolvedTag, canonical_folder
+from rserver.workspace.effective import Change, effective_recipes
 from rserver.workspace.overlay import Disabled, OverlayEntry, ResourceKey
 from rserver.workspace.project import PackSession, Project, read_known_items
 
@@ -29,6 +30,9 @@ class RecipeEntry:
     recipe_type: str | None
     status: RecipeStatus
     issue_count: int
+    change: Change = "none"
+    mod_source: str | None = None
+    packs: tuple[str, ...] = ()
 
 
 def search_recipes(
@@ -59,11 +63,22 @@ def search_recipes(
 
 
 def build_recipe_index(project: Project) -> list[RecipeEntry]:
-    """Every recipe of the mods and datapacks, with its type and whether it fits its description."""
+    """Every recipe once, as the game is expected to see it, and how it checks out."""
     entries: list[RecipeEntry] = []
-    for item in project.iter_recipes():
-        entries.append(_entry_for(project, item.recipe_id, item.source, item.data))
-    entries.sort(key=lambda entry: (entry.recipe_id, entry.source))
+    for recipe in effective_recipes(project):
+        entry = _entry_for(project, recipe.recipe_id, recipe.source, recipe.data)
+        kind = entry.recipe_type
+        if recipe.change == "disabled" and isinstance(recipe.mod_data, dict):
+            kind = recipe_type(recipe.mod_data)  # still say what was switched off
+        entries.append(
+            dataclasses.replace(
+                entry,
+                recipe_type=kind,
+                change=recipe.change,
+                mod_source=recipe.mod_source,
+                packs=recipe.packs,
+            )
+        )
     return entries
 
 
