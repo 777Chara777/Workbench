@@ -15,10 +15,29 @@ from protocol.modpack import (
     ModSummary,
     ScanWarningSummary,
 )
-from protocol.recipes import RECIPE_LIST, RecipeListData, RecipeListParams, RecipeSummary
+from protocol.recipes import (
+    RECIPE_FIND,
+    RECIPE_LIST,
+    RECIPE_SHOW,
+    FoundRecipe,
+    RecipeField,
+    RecipeFindData,
+    RecipeFindParams,
+    RecipeIssue,
+    RecipeListData,
+    RecipeListParams,
+    RecipeMention,
+    RecipePart,
+    RecipeShowData,
+    RecipeShowParams,
+    RecipeSummary,
+    RecipeVersion,
+)
 from protocol.version import PROTOCOL_VERSION
+from rserver.api.read_handlers import READ_REQUESTS, NotFoundError
 from rserver.workspace.project import Project, ProjectError
 from rserver.workspace.queries import RecipeEntry, build_recipe_index
+from rserver.workspace.recipe_views import PartView, find_item_uses, view_recipe
 
 
 @dataclass
@@ -48,8 +67,13 @@ def _handle_scan(request: Request, state: ServerState) -> Response:
     except ValidationError as exc:
         return _error(request, "invalid_payload", str(exc))
 
-    project = Project(params.modpack_path)
     try:
+        project = Project.open(
+            params.modpack_path,
+            world=params.world,
+            mc_version=params.mc_version,
+            vanilla_jar=params.vanilla_jar,
+        )
         result = project.scan
     except ProjectError as exc:
         return _error(request, "scan_failed", str(exc))
@@ -83,6 +107,8 @@ def _matches(entry: RecipeEntry, params: RecipeListParams) -> bool:
         return False
     if params.status is not None and entry.status != params.status:
         return False
+    if params.change is not None and entry.change != params.change:
+        return False
     return not (params.query and params.query.lower() not in entry.recipe_id.lower())
 
 
@@ -109,10 +135,118 @@ def _handle_recipe_list(request: Request, state: ServerState) -> Response:
                 recipe_type=e.recipe_type,
                 status=e.status,
                 issue_count=e.issue_count,
+                change=e.change,
+                mod_source=e.mod_source,
+                packs=list(e.packs),
             )
             for e in page
         ],
     )
+    return _ok(request, data.model_dump())
+
+
+def _handle_recipe_find(request: Request, state: ServerState) -> Response:
+    if state.project is None:
+        return _error(request, "no_modpack", "Send modpack.scan first")
+    try:
+        params = RecipeFindParams.model_validate(request.payload)
+    except ValidationError as exc:
+        return _error(request, "invalid_payload", str(exc))
+    uses = find_item_uses(
+        state.project, params.item, role=params.role, only_type=params.recipe_type
+    )
+    data = RecipeFindData(
+        total=len(uses.hits),
+        offset=params.offset,
+        limit=params.limit,
+        item=uses.item,
+        tags=list(uses.tags),
+        recipes=[
+            FoundRecipe(
+                recipe_id=hit.recipe_id,
+                source=hit.source,
+                recipe_type=hit.recipe_type,
+                mentions=[
+                    RecipeMention(role=m.role, path=m.path, value=m.value, via_tag=via_tag)
+                    for m, via_tag in zip(hit.mentions, through, strict=True)
+                ],
+                change=uses.recipes[hit.recipe_id].change,
+                mod_source=uses.recipes[hit.recipe_id].mod_source,
+                packs=list(uses.recipes[hit.recipe_id].packs),
+            )
+            for hit, through in uses.hits[params.offset : params.offset + params.limit]
+        ],
+    )
+    return _ok(request, data.model_dump())
+
+
+def _part(view: PartView) -> RecipePart:
+    return RecipePart(
+        recipe_type=view.recipe_type,
+        integration=view.integration.name if view.integration else None,
+        label=view.spec.label if view.spec else None,
+        conditions=view.conditions,
+        fields=[
+            RecipeField(
+                path=spec.path,
+                label=spec.label,
+                kind=spec.kind,
+                role=spec.role,
+                required=spec.required,
+                value=value,
+            )
+            for spec, value in view.fields
+        ],
+        undescribed=view.undescribed,
+        issues=[
+            RecipeIssue(kind=i.kind, path=i.path, message=i.message, detail=i.detail)
+            for i in view.issues
+        ],
+        missing_mods=view.missing_mods,
+    )
+
+
+def _handle_recipe_show(request: Request, state: ServerState) -> Response:
+    if state.project is None:
+        return _error(request, "no_modpack", "Send modpack.scan first")
+    try:
+        params = RecipeShowParams.model_validate(request.payload)
+    except ValidationError as exc:
+        return _error(request, "invalid_payload", str(exc))
+    views = view_recipe(state.project, params.recipe_id)
+    if not views:
+        return _error(request, "not_found", f"Recipe {params.recipe_id} was not found")
+    data = RecipeShowData(
+        recipe_id=params.recipe_id,
+        versions=[
+            RecipeVersion(
+                source=v.source,
+                effective=v.effective,
+                error=v.error,
+                disabled=v.disabled,
+                raw=v.raw,
+                parts=[_part(part) for part in v.parts],
+            )
+            for v in views
+        ],
+    )
+    return _ok(request, data.model_dump())
+
+
+def _handle_read(request: Request, state: ServerState) -> Response:
+    if state.project is None:
+        return _error(request, "no_modpack", "Send modpack.scan first")
+    model, answer = READ_REQUESTS[request.type]
+    try:
+        params = model.model_validate(request.payload)
+    except ValidationError as exc:
+        return _error(request, "invalid_payload", str(exc))
+    try:
+        data = answer(state.project, params)
+    except NotFoundError as exc:
+        return _error(request, "not_found", str(exc))
+    except ProjectError as exc:
+        return _error(request, "failed", str(exc))
     return _ok(request, data.model_dump())
 
 
@@ -127,4 +261,10 @@ def handle_request(request: Request, state: ServerState | None = None) -> Respon
         return _handle_scan(request, state)
     if request.type == RECIPE_LIST:
         return _handle_recipe_list(request, state)
+    if request.type == RECIPE_FIND:
+        return _handle_recipe_find(request, state)
+    if request.type == RECIPE_SHOW:
+        return _handle_recipe_show(request, state)
+    if request.type in READ_REQUESTS:
+        return _handle_read(request, state)
     return _error(request, "unknown_request", f"Unknown request type: {request.type}")

@@ -22,16 +22,18 @@ from rserver.sources.assets import ItemCatalog
 
 IssueKind = Literal["invalid", "undeclared", "unknown_id", "bad_tag"]
 
+# The namespace is optional: Minecraft reads "stick" as "minecraft:stick".
 _RESOURCE_ID = re.compile(r"^([a-z0-9_.-]+:)?[a-z0-9_./-]+$")
+# Ingredients made by a loader API, e.g. {"fabric:type": "fabric:difference", ...}.
 _CUSTOM_TYPE_KEYS = ("fabric:type", "forge:type", "neoforge:type")
 
 
 @dataclass(frozen=True, slots=True)
 class Issue:
     kind: IssueKind
-    path: str
+    path: str  # e.g. "results.1.chance"
     message: str
-    detail: str = ""
+    detail: str = ""  # the offending value, for examples
 
 
 def is_condition_key(key: str) -> bool:
@@ -125,6 +127,7 @@ def _check_stack(
     *,
     alternatives_ok: bool = True,
 ) -> None:
+    # An input may be a list of alternatives: [{"item": "a"}, {"tag": "b"}].
     if isinstance(entry, list) and spec.role == "input" and alternatives_ok:
         if not entry:
             issues.append(Issue("invalid", path, "a list of alternatives cannot be empty"))
@@ -145,6 +148,7 @@ def _check_stack(
             usable = usable or not bad
             tag_issues.extend(bad)
             issues.extend(issue for issue in found if issue.kind != "bad_tag")
+        # One usable alternative is enough: mods often list tags of several loaders.
         if not usable:
             issues.extend(tag_issues)
         return
@@ -170,6 +174,8 @@ def _check_stack(
             issues.append(
                 Issue("invalid", f"{path}.{id_key}", "is not a valid ID", repr(entry[id_key]))
             )
+        # Only items can be looked up: tags and fluids have no assets, and a namespace the
+        # catalog does not cover (vanilla, mods without assets) is never reported.
         if (
             id_key == "item"
             and catalog is not None
@@ -210,7 +216,7 @@ def _check_stack(
         elif key == "nbt":
             if not isinstance(value, dict | str):
                 issues.append(Issue("invalid", sub_path, "must be an object or a string"))
-        elif key == "type":
+        elif key == "type":  # a marker some mods put on an ingredient, e.g. a tool kind
             if not isinstance(value, str):
                 issues.append(Issue("invalid", sub_path, "must be a string"))
         else:
@@ -318,10 +324,10 @@ class ItemUse:
     """One place where a recipe names an item that no mod assets define."""
 
     recipe_id: str
-    source: str
-    path: str
+    source: str  # the JAR path, or "pack <name>"
+    path: str  # exactly where, e.g. "results.3.item"
     item_id: str
-    wrapped: bool
+    wrapped: bool  # inside a conditional wrapper: the path is relative to the inner recipe
 
 
 @dataclass(frozen=True, slots=True)
@@ -349,11 +355,12 @@ class CheckReport:
     described: dict[str, TypeStats] = field(default_factory=dict)
     undescribed: Counter[str] = field(default_factory=Counter)
     unreadable: int = 0
-    disabled: int = 0
-    unknown_ids: dict[str, list[str]] = field(default_factory=dict)
-    uses: list[ItemUse] = field(default_factory=list)
-    bad_tags: dict[BadTag, list[str]] = field(default_factory=dict)
-    guarded: int = 0
+    disabled: int = 0  # files that only switch a recipe off
+    unknown_ids: dict[str, list[str]] = field(default_factory=dict)  # item ID -> recipe IDs
+    uses: list[ItemUse] = field(default_factory=list)  # where each unknown item is written
+    bad_tags: dict[BadTag, list[str]] = field(default_factory=dict)  # tag -> recipe IDs
+    guarded: int = 0  # recipes with load conditions whose tag problems are not reported
+    # namespace of a missing mod -> (recipe ID, source) of the recipes that make its items
     absent: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
 
 
@@ -371,7 +378,7 @@ def check_recipes(
         if not isinstance(data, dict):
             report.unreadable += 1
             continue
-        if is_disabled(data):
+        if is_disabled(data):  # {} or a lone fabric:false: nothing to describe
             if only_type is None:
                 report.disabled += 1
             continue
@@ -386,19 +393,21 @@ def check_recipes(
                 continue
             issues = check_recipe(spec, recipe, registry, catalog, tags)
             conditional = recipe is not data or any(is_condition_key(key) for key in recipe)
-            missing = _absent_outputs(spec, recipe, installed)
+            missing = absent_outputs(spec, recipe, installed)
             if missing and not conditional:
                 for namespace in missing:
                     report.absent.setdefault(namespace, []).append((recipe_id, source))
+                # The recipe is useless as a whole, so what its tags hold does not matter.
                 issues = [issue for issue in issues if issue.kind != "bad_tag"]
             if conditional and any(issue.kind == "bad_tag" for issue in issues):
+                # Conditions are not evaluated: the game may not load this recipe at all.
                 report.guarded += 1
                 issues = [issue for issue in issues if issue.kind != "bad_tag"]
             _record(report, spec, recipe_id, issues, source, wrapped=recipe is not data)
     return report
 
 
-def _absent_outputs(
+def absent_outputs(
     spec: RecipeTypeSpec, recipe: dict[str, Any], installed: frozenset[str] | None
 ) -> list[str]:
     """Namespaces of results that no installed mod provides."""
