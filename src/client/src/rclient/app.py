@@ -11,8 +11,11 @@ from typing import Any
 
 import dearpygui.dearpygui as dpg
 
+from protocol.recipes import RecipeShowData
 from protocol.wire import Progress
 from rclient.browser import ANY, CHANGES, STATUSES, Browser, options
+from rclient.editor import default_pack
+from rclient.editor_view import Editor
 from rclient.history import History, Page
 from rclient.inspector import sheets
 from rclient.inspector_view import Panel
@@ -21,6 +24,7 @@ from rclient.transport import TransportError
 
 _MUTED = (150, 150, 160)
 _ERROR = (235, 110, 100)
+_DONE = (130, 210, 130)
 _STATUS_COLORS = {"issues": (240, 170, 60), "undescribed": _MUTED, "disabled": _MUTED}
 _FONTS = ("C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 _COLUMNS = ("Recipe", "Type", "Status", "Change", "Source")
@@ -41,8 +45,14 @@ class App:
         self.opened = False
         self.history = History()
         self.panel = Panel("page-body", self.visit)
+        self.editor = Editor(session, self.written)
+        self.notice = ""  # what the last change did, shown once above the page
+        self.pack_for = ""  # the recipe the pack field was filled in for
 
     def build(self) -> None:
+        with dpg.theme() as theme, dpg.theme_component(dpg.mvButton, enabled_state=False):
+            dpg.add_theme_color(dpg.mvThemeCol_Text, (110, 110, 118))
+        dpg.bind_theme(theme)
         with dpg.window(tag="main"):
             with dpg.group(horizontal=True):
                 if self.remote:
@@ -235,9 +245,15 @@ class App:
         dpg.delete_item("page-body", children_only=True)
         self.panel.message("Loading...")
         try:
-            if page.kind == "recipe":
+            if page.kind in ("recipe", "edit"):
                 data = self.session.show(page.target)
-                draw = partial(self.panel.recipe, data.recipe_id, sheets(data.versions))
+                if self.pack_for != page.target:
+                    self.pack_for = page.target
+                    self.editor.pack = default_pack(data)
+                if page.kind == "edit":
+                    draw = partial(self.editor.open, data)
+                else:
+                    draw = partial(self._recipe, data)
             elif page.kind == "item":
                 made = self.session.find(page.target, "output")
                 used = self.session.find(page.target, "input")
@@ -249,10 +265,27 @@ class App:
             draw = partial(self.panel.message, str(exc), _ERROR)
         dpg.delete_item("page-body", children_only=True)
         dpg.set_y_scroll("page-body", 0)
+        if self.notice:
+            self.panel.message(self.notice, _DONE)
+            self.notice = ""
         draw()
+
+    def _recipe(self, data: RecipeShowData) -> None:
+        self.editor.actions(data, lambda: self.visit(Page("edit", data.recipe_id)))
+        self.panel.recipe(data.recipe_id, sheets(data.versions))
+
+    def written(self, notice: str) -> None:
+        """Files changed: show the recipe as it is now and update the list."""
+        page = self.history.current
+        if page and page.kind == "edit" and not self.history.move(-1):
+            self.history.visit(Page("recipe", page.target))
+        self.notice = notice
+        self.show_page()
+        self.refresh()
 
     def _close_details(self) -> None:
         self.history.clear()
+        self.pack_for = ""
         dpg.delete_item("page-body", children_only=True)
         dpg.add_text("Select a recipe to inspect it.", parent="page-body", color=_MUTED)
 

@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from protocol.changes import (
+    RECIPES_DISABLE,
+    RECIPES_EDIT,
+    RECIPES_RESTORE,
+    DisableData,
+    EditData,
+    RestoreData,
+)
 from protocol.envelope import Request
 from protocol.modpack import MODPACK_SCAN, ModpackScanData
 from protocol.recipes import (
@@ -54,3 +62,45 @@ class Session:
     def tag(self, tag_id: str, folder: str) -> TagShowData:
         payload = {"tag_id": tag_id, "kind": folder}
         return TagShowData.model_validate(self._ask(TAGS_SHOW, payload, None))
+
+    def disable(
+        self,
+        recipe_id: str,
+        pack: str,
+        *,
+        dry_run: bool = False,
+        force: bool = False,
+        reload: bool = False,
+    ) -> DisableData:
+        payload = {
+            "recipe_ids": [recipe_id],
+            "pack": pack,
+            "dry_run": dry_run,
+            "force": force,
+            "reload": reload,
+        }
+        return DisableData.model_validate(self._ask(RECIPES_DISABLE, payload, None))
+
+    def restore(
+        self, recipe_id: str, pack: str, *, dry_run: bool = False, reload: bool = False
+    ) -> RestoreData:
+        payload = {"recipe_ids": [recipe_id], "pack": pack, "dry_run": dry_run, "reload": reload}
+        return RestoreData.model_validate(self._ask(RECIPES_RESTORE, payload, None))
+
+    def edit(
+        self,
+        recipe_id: str,
+        edits: list[dict[str, str]],
+        pack: str,
+        *,
+        dry_run: bool = False,
+        reload: bool = False,
+    ) -> EditData:
+        payload = {
+            "recipe_id": recipe_id,
+            "edits": edits,
+            "pack": pack,
+            "dry_run": dry_run,
+            "reload": reload,
+        }
+        return EditData.model_validate(self._ask(RECIPES_EDIT, payload, None))
