@@ -5,7 +5,9 @@ MODPACK_SCAN = "modpack.scan"
 
 class ModpackScanParams(BaseModel):
     modpack_path: str
-
+    world: str | None = None
+    mc_version: str | None = None
+    vanilla_jar: str | None = None
 
 class ModSummary(BaseModel):
     jar_path: str

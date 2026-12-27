@@ -67,8 +67,13 @@ def _handle_scan(request: Request, state: ServerState) -> Response:
     except ValidationError as exc:
         return _error(request, "invalid_payload", str(exc))
 
-    project = Project(params.modpack_path)
     try:
+        project = Project.open(
+            params.modpack_path,
+            world=params.world,
+            mc_version=params.mc_version,
+            vanilla_jar=params.vanilla_jar,
+        )
         result = project.scan
     except ProjectError as exc:
         return _error(request, "scan_failed", str(exc))
