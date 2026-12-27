@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -158,6 +159,8 @@ def _handle_recipe_list(request: Request, state: ServerState) -> Response:
     page = matched[params.offset : params.offset + params.limit]
     data = RecipeListData(
         total=len(matched),
+        namespaces=Counter(e.recipe_id.partition(":")[0] for e in state.index),
+        recipe_types=Counter(e.recipe_type for e in state.index if e.recipe_type),
         offset=params.offset,
         limit=params.limit,
         recipes=[

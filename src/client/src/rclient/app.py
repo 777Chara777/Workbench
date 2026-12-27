@@ -1,0 +1,226 @@
+"""The window: open a server folder and browse its recipes."""
+
+# dearpygui types its "with" blocks as returning an ID, which pyright rejects.
+# pyright: reportGeneralTypeIssues=false
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import dearpygui.dearpygui as dpg
+
+from protocol.wire import Progress
+from rclient.browser import ANY, CHANGES, STATUSES, Browser, options
+from rclient.session import Session, SessionError
+from rclient.transport import TransportError
+
+_MUTED = (150, 150, 160)
+_ERROR = (235, 110, 100)
+_STATUS_COLORS = {"issues": (240, 170, 60), "undescribed": _MUTED, "disabled": _MUTED}
+_FONTS = ("C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+_COLUMNS = ("Recipe", "Type", "Status", "Change", "Source")
+_FILTERS = (
+    ("status", "Status", [ANY, *STATUSES], 130),
+    ("namespace", "Mod", [ANY], 180),
+    ("recipe_type", "Type", [ANY], 260),
+    ("change", "Change", [ANY, *CHANGES], 130),
+)
+
+
+class App:
+    def __init__(self, session: Session, *, folder: str | None, remote: str | None) -> None:
+        self.session = session
+        self.folder = folder
+        self.remote = remote  # the address of "server serve"; it has its own folder
+        self.browser = Browser()
+        self.opened = False
+
+    def build(self) -> None:
+        with dpg.window(tag="main"):
+            with dpg.group(horizontal=True):
+                if self.remote:
+                    dpg.add_text(f"Connected to {self.remote}")
+                    dpg.add_button(label="Reload from disk", callback=self.open)
+                else:
+                    dpg.add_input_text(
+                        tag="folder",
+                        width=560,
+                        default_value=self.folder or "",
+                        hint="Server folder (the one with mods/)",
+                        on_enter=True,
+                        callback=self.open,
+                    )
+                    dpg.add_button(label="Browse...", callback=lambda: dpg.show_item("dialog"))
+                    dpg.add_button(label="Open", callback=self.open)
+            dpg.add_progress_bar(tag="progress", width=-1, show=False)
+            dpg.add_text("Open a server folder to see its recipes.", tag="status", color=_MUTED)
+            dpg.add_separator()
+            self._build_filters()
+            with dpg.group(horizontal=True):
+                dpg.add_button(label="< Previous", callback=lambda: self.turn(-1))
+                dpg.add_button(label="Next >", callback=lambda: self.turn(1))
+                dpg.add_text("", tag="page", color=_MUTED)
+            with dpg.table(
+                tag="recipes",
+                header_row=True,
+                resizable=True,
+                row_background=True,
+                borders_innerV=True,
+                scrollY=True,
+                height=-30,
+                policy=dpg.mvTable_SizingStretchProp,
+            ):
+                for name, weight in zip(_COLUMNS, (4.0, 2.4, 0.9, 0.8, 2.4), strict=True):
+                    dpg.add_table_column(label=name, init_width_or_weight=weight)
+            dpg.add_text("", tag="selected")
+        if not self.remote:
+            dpg.add_file_dialog(
+                tag="dialog",
+                directory_selector=True,
+                show=False,
+                modal=True,
+                width=760,
+                height=460,
+                callback=self.picked,
+            )
+
+    def _build_filters(self) -> None:
+        with dpg.group(horizontal=True):
+            dpg.add_input_text(
+                tag="query",
+                width=560,
+                hint="Search by recipe ID",
+                callback=self.filtered,
+                user_data="query",
+            )
+            dpg.add_button(label="Reset filters", callback=self.reset)
+        with dpg.group(horizontal=True):
+            for name, label, items, width in _FILTERS:
+                dpg.add_text(label, color=_MUTED)
+                dpg.add_combo(
+                    items,
+                    tag=f"filter-{name}",
+                    width=width,
+                    default_value=ANY,
+                    callback=self.filtered,
+                    user_data=name,
+                )
+
+    def picked(self, _sender: Any, data: dict[str, Any]) -> None:
+        dpg.set_value("folder", data["file_path_name"])
+        self.open()
+
+    def progressed(self, progress: Progress) -> None:
+        dpg.configure_item("progress", show=True)
+        if progress.total:
+            dpg.set_value("progress", progress.current / progress.total)
+            count = f"{progress.current}/{progress.total}"
+        else:
+            count = str(progress.current)
+        dpg.configure_item("progress", overlay=f"{progress.message}: {count}")
+
+    def _say(self, text: str, color: tuple[int, int, int] = _MUTED) -> None:
+        dpg.set_value("status", text)
+        dpg.configure_item("status", color=color)
+
+    def open(self, *_: Any) -> None:
+        path = "" if self.remote else dpg.get_value("folder").strip().strip('"')
+        if not self.remote and not path:
+            self._say("Type or pick a server folder first.", _ERROR)
+            return
+        self._say("Opening...")
+        self.opened = False
+        self.browser.reset()
+        self._clear()
+        self._show_no_filters()
+        try:
+            scan = self.session.open(path, self.progressed)
+            self.opened = True
+            self._say(f"{scan.modpack_path}: mods: {scan.mod_count}")
+            if scan.warnings:
+                self._say(f"{dpg.get_value('status')}, {len(scan.warnings)} scan warnings")
+            self.refresh()
+        except (SessionError, TransportError) as exc:
+            self._say(str(exc), _ERROR)
+        finally:
+            dpg.configure_item("progress", show=False)
+
+    def filtered(self, _sender: Any, value: str, name: str) -> None:
+        self.browser.set_filter(name, value)
+        self.refresh()
+
+    def reset(self, *_: Any) -> None:
+        self.browser.reset()
+        self._show_no_filters()
+        self.refresh()
+
+    def _show_no_filters(self) -> None:
+        dpg.set_value("query", "")
+        for name, *_rest in _FILTERS:
+            dpg.set_value(f"filter-{name}", ANY)
+
+    def turn(self, pages: int) -> None:
+        if self.browser.turn(pages):
+            self.refresh()
+
+    def _clear(self) -> None:
+        dpg.delete_item("recipes", children_only=True, slot=1)
+        dpg.set_value("page", "")
+        dpg.set_value("selected", "")
+
+    def refresh(self) -> None:
+        if not self.opened:
+            return
+        try:
+            data = self.session.recipes(self.browser.params(), self.progressed)
+        except (SessionError, TransportError) as exc:
+            self._say(str(exc), _ERROR)
+            return
+        finally:
+            dpg.configure_item("progress", show=False)
+        self._clear()
+        dpg.set_value("page", self.browser.received(data))
+        dpg.configure_item("filter-namespace", items=options(data.namespaces))
+        dpg.configure_item("filter-recipe_type", items=options(data.recipe_types))
+        for recipe in data.recipes:
+            with dpg.table_row(parent="recipes"):
+                dpg.add_selectable(
+                    label=recipe.recipe_id,
+                    span_columns=True,
+                    user_data=recipe,
+                    callback=self.selected,
+                )
+                dpg.add_text(recipe.recipe_type or "-")
+                status = recipe.status
+                if recipe.issue_count:
+                    status = f"{status} ({recipe.issue_count})"
+                color = _STATUS_COLORS.get(recipe.status)
+                dpg.add_text(status, **({"color": color} if color else {}))
+                dpg.add_text("" if recipe.change == "none" else recipe.change)
+                dpg.add_text(Path(recipe.source.replace("\\", "/")).name)
+
+    def selected(self, sender: int | str, _value: Any, recipe: Any) -> None:
+        for row in dpg.get_item_children("recipes", 1) or []:
+            cell = (dpg.get_item_children(row, 1) or [None])[0]
+            if cell is not None:
+                dpg.set_value(cell, cell == sender)
+        dpg.set_value("selected", f"{recipe.recipe_id}  -  {recipe.source}")
+
+    def run(self) -> None:
+        dpg.create_context()
+        font = next((path for path in _FONTS if Path(path).is_file()), None)
+        if font:
+            with dpg.font_registry(), dpg.font(font, 17) as loaded:
+                dpg.add_font_range_hint(dpg.mvFontRangeHint_Cyrillic)
+            dpg.bind_font(loaded)
+        self.build()
+        dpg.create_viewport(title="Modpack Workbench", width=1280, height=800)
+        dpg.setup_dearpygui()
+        dpg.show_viewport()
+        dpg.set_primary_window("main", True)
+        # After the first frame, so the window is visible while the folder is read.
+        if self.remote or self.folder:
+            dpg.set_frame_callback(2, self.open)
+        dpg.start_dearpygui()
+        dpg.destroy_context()

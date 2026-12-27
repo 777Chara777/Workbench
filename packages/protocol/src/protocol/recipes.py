@@ -39,6 +39,8 @@ class RecipeListData(BaseModel):
     offset: int
     limit: int
     recipes: list[RecipeSummary]
+    namespaces: dict[str, int]
+    recipe_types: dict[str, int]
 
 
 RECIPE_FIND = "recipe.find"
