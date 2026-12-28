@@ -4,6 +4,7 @@ import sys
 
 from protocol.envelope import Request
 from protocol.wire import DEFAULT_PORT, Progress
+from rclient.launch import run_gui
 from rclient.transport import NetworkTransport, TransportError
 
 
@@ -40,14 +41,18 @@ def main():
     parser.add_argument("--gui", action="store_true", help="Запустить GUI режим")
     parser.add_argument("--connect", metavar="HOST:PORT", help="Проверить связь с server serve")
     parser.add_argument("--token", default=os.environ.get("WORKBENCH_TOKEN"))
+    parser.add_argument("folder", nargs="?", help="Папка сервера, открыть сразу (с --gui)")
     args = parser.parse_args()
 
-    if args.connect:
+    if args.connect and not args.gui:
         return _smoke_test(args.connect, args.token)
 
     if args.gui:
-        print("Запуск GUI...")
-        # Здесь будет инициализация DearPyGui
+        try:
+            run_gui(args.folder, args.connect, args.token)
+        except (TransportError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
     else:
         print("Клиентский CLI запущен. Используйте --gui для запуска интерфейса.")
 
