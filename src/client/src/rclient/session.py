@@ -8,9 +8,12 @@ from protocol.changes import (
     RECIPES_DISABLE,
     RECIPES_EDIT,
     RECIPES_RESTORE,
+    TAGS_ADD,
+    TAGS_REMOVE,
     DisableData,
     EditData,
     RestoreData,
+    TagEditData,
 )
 from protocol.envelope import Request
 from protocol.modpack import MODPACK_SCAN, ModpackScanData
@@ -104,3 +107,25 @@ class Session:
             "reload": reload,
         }
         return EditData.model_validate(self._ask(RECIPES_EDIT, payload, None))
+
+    def change_tag(
+        self,
+        tag_id: str,
+        folder: str,
+        member: str,
+        pack: str,
+        *,
+        adding: bool,
+        dry_run: bool = False,
+        reload: bool = False,
+    ) -> TagEditData:
+        payload = {
+            "tag_id": tag_id,
+            "kind": folder,
+            "members": [member],
+            "pack": pack,
+            "dry_run": dry_run,
+            "reload": reload,
+        }
+        kind = TAGS_ADD if adding else TAGS_REMOVE
+        return TagEditData.model_validate(self._ask(kind, payload, None))

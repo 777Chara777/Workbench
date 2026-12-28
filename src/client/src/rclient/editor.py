@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from protocol.changes import DisableData, RestoreData
+from protocol.changes import DisableData, RestoreData, TagEditData
 from protocol.recipes import RecipeField, RecipeShowData, RecipeVersion
 
 DEFAULT_PACK = "workbench"
@@ -23,6 +23,7 @@ class Row:
     ref: str
     amount: str
     original: dict[str, Any] = field(default_factory=dict)
+    new: bool = False  # added here, so its letter can still be chosen
 
     def value(self) -> dict[str, Any]:
         entry: dict[str, Any] = {}
@@ -63,6 +64,12 @@ class FieldDraft:
 
     def value(self) -> Any:
         if self.mode == "keyed":
+            symbols = [row.symbol or "" for row in self.rows]
+            for symbol in symbols:
+                if len(symbol) != 1 or symbol == " ":
+                    raise ValueError(f"a key is one character, not {symbol!r}")
+                if symbols.count(symbol) > 1:
+                    raise ValueError(f"the key {symbol!r} is used twice")
             return {row.symbol: row.value() for row in self.rows}
         if self.mode == "stacks":
             return [row.value() for row in self.rows]
@@ -76,7 +83,8 @@ class FieldDraft:
             raise ValueError(f"not valid JSON ({exc})") from None
 
     def add_row(self) -> None:
-        self.rows.append(Row(None, "item", "", ""))
+        symbol = "" if self.mode == "keyed" else None
+        self.rows.append(Row(symbol, "item", "", "", new=True))
 
 
 def _field(path: str, label: str, kind: str, value: Any) -> FieldDraft:
@@ -114,7 +122,26 @@ class Draft:
                 raise ValueError(f"{draft.label}: {exc}") from None
             if value != draft.original:
                 edits.append({"path": draft.path, "value": json.dumps(value, ensure_ascii=False)})
+        self._match_pattern({edit["path"] for edit in edits})
         return edits
+
+    def _match_pattern(self, changed: set[str]) -> None:
+        """The game refuses a recipe whose pattern and key do not use the same letters."""
+        fields = {draft.path: draft for draft in self.fields}
+        key, pattern = fields.get("key"), fields.get("pattern")
+        if not key or not pattern or key.mode != "keyed" or not changed & {"key", "pattern"}:
+            return
+        rows = pattern.value()
+        if not isinstance(rows, list):
+            return
+        used = {letter for row in rows for letter in str(row)} - {" "}
+        defined = set(key.value())
+        if used - defined:
+            raise ValueError(f"the pattern uses {', '.join(sorted(used - defined))} without a key")
+        if defined - used:
+            raise ValueError(
+                f"the pattern does not use the key {', '.join(sorted(defined - used))}"
+            )
 
 
 def default_pack(data: RecipeShowData) -> str:
@@ -173,3 +200,21 @@ def about_restore(data: RecipeShowData, preview: RestoreData, pack: str) -> list
     if not any(not v.source.startswith("pack ") for v in data.versions):
         lines.append("No mod has this recipe: it will be gone.")
     return lines
+
+
+def about_tag(preview: TagEditData, pack: str) -> list[str]:
+    """What a change of a tag would do, for the confirmation."""
+    tag = f"#{preview.tag_id}"
+    lines = [f"Change {tag} in the pack {pack}." if not preview.unchanged else "Nothing to change."]
+    lines.extend(f"Add {member}" for member in preview.added)
+    lines.extend(f"Remove {member}" for member in preview.removed)
+    lines.extend(f"Already in the tag: {member}" for member in preview.already_present)
+    lines.extend(f"Not in the tag itself: {member}" for member in preview.not_found)
+    if preview.snapshot and not preview.unchanged:
+        lines.append(
+            'The whole tag is written with "replace": true, so later mods can no longer add to it.'
+        )
+    lines.extend(f"Nested tag written out: #{name}" for name in preview.flattened)
+    for member, sources in preview.not_effective.items():
+        lines.append(f"{member} still comes from {', '.join(sources)}, which loads later.")
+    return [*lines, *preview.warnings]

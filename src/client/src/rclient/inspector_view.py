@@ -170,7 +170,7 @@ class Panel:
         self._found("Made by", made)
         self._found("Used in", used)
 
-    def tag(self, data: TagShowData) -> None:
+    def tag(self, data: TagShowData, remove: Callable[[str], None]) -> None:
         self._text(self.parent, f"#{data.tag_id}  ({data.kind} tag)")
         dpg.add_separator(parent=self.parent)
         if data.missing or data.cycles or data.broken:
@@ -184,11 +184,18 @@ class Panel:
                     self._link(self.parent, f"{label}: #{tag}", Page("tag", tag, data.kind))
         self._text(self.parent, f"Contains ({len(data.values)})", _HEADING)
         for value in data.values:
+            row = dpg.add_group(horizontal=True, parent=self.parent)
+            dpg.add_button(
+                label="x",
+                parent=row,
+                user_data=value.value,
+                callback=lambda _s, _a, member: remove(member),
+            )
             # Only items and fluids have recipes to go to.
             if data.kind in ("items", "fluids"):
-                self._link(self.parent, value.value, Page("item", value.value))
+                self._link(row, value.value, Page("item", value.value), width=400)
             else:
-                self._text(self.parent, value.value)
+                self._text(row, value.value)
         if data.references:
             self._text(self.parent, "Includes tags", _HEADING)
             for tag in data.references:

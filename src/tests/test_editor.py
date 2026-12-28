@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from rclient.editor import about_disable, about_restore, default_pack, make_draft
+from rclient.editor import about_disable, about_restore, about_tag, default_pack, make_draft
 from rclient.launch import in_process
 from rclient.session import Session
 
@@ -105,3 +105,39 @@ def test_confirmations_warn_about_what_is_lost(modpack) -> None:
     own = session.show("create:own")
     preview = session.restore("create:own", "mine", dry_run=True)
     assert "will be gone" in about_restore(own, preview, "mine")[-1]
+
+
+def test_a_new_key_needs_a_letter_and_a_place_in_the_pattern(modpack) -> None:
+    session = _opened(modpack, {"create:chute": SHAPED})
+    draft = make_draft(session.show("create:chute"), "workbench")
+    fields = {f.path: f for f in draft.fields}
+    fields["key"].add_row()
+    row = fields["key"].rows[-1]
+    row.ref = "create:brass_sheet"
+
+    with pytest.raises(ValueError, match="one character"):
+        draft.edits()
+    row.symbol = "B"
+    with pytest.raises(ValueError, match="does not use the key B"):
+        draft.edits()
+    fields["pattern"].text = '["#B"]'
+
+    assert [e["path"] for e in draft.edits()] == ["key", "pattern"]
+    assert session.edit("create:chute", draft.edits(), "workbench", dry_run=True).diff
+
+
+def test_a_tag_change_is_described_and_written(modpack) -> None:
+    session = _opened(modpack, {"create:chute": SHAPED})
+
+    def change(member: str, *, adding: bool, dry_run: bool):
+        return session.change_tag(
+            "c:plates", "items", member, "workbench", adding=adding, dry_run=dry_run
+        )
+
+    preview = change("create:iron_sheet", adding=True, dry_run=True)
+    assert "Add create:iron_sheet" in about_tag(preview, "workbench") and preview.diff
+
+    change("create:iron_sheet", adding=True, dry_run=False)
+    assert [v.value for v in session.tag("c:plates", "items").values] == ["create:iron_sheet"]
+    again = change("create:iron_sheet", adding=True, dry_run=True)
+    assert about_tag(again, "workbench")[0] == "Nothing to change."

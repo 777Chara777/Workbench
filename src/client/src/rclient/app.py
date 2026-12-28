@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from rclient.history import History, Page
 from rclient.inspector import sheets
 from rclient.inspector_view import Panel
 from rclient.session import Session, SessionError
+from rclient.tag_view import TagEditor
 from rclient.transport import TransportError
 
 _MUTED = (150, 150, 160)
@@ -46,6 +48,7 @@ class App:
         self.history = History()
         self.panel = Panel("page-body", self.visit)
         self.editor = Editor(session, self.written)
+        self.tags = TagEditor(session, self.written)
         self.notice = ""  # what the last change did, shown once above the page
         self.pack_for = ""  # the recipe the pack field was filled in for
 
@@ -259,8 +262,7 @@ class App:
                 used = self.session.find(page.target, "input")
                 draw = partial(self.panel.item, made, used)
             else:
-                tag = self.session.tag(page.target, page.folder)
-                draw = partial(self.panel.tag, tag)
+                draw = self._tag(page)
         except (SessionError, TransportError) as exc:
             draw = partial(self.panel.message, str(exc), _ERROR)
         dpg.delete_item("page-body", children_only=True)
@@ -269,6 +271,27 @@ class App:
             self.panel.message(self.notice, _DONE)
             self.notice = ""
         draw()
+
+    def _tag(self, page: Page) -> Callable[[], None]:
+        """A tag that does not exist gets the same controls, so it can be created."""
+        try:
+            tag = self.session.tag(page.target, page.folder)
+        except SessionError as exc:
+            missing = str(exc)
+
+            def draw_missing() -> None:
+                self.panel.message(f"#{page.target}  ({page.folder} tag)")
+                self.tags.controls(page.target, page.folder)
+                self.panel.message(missing, _ERROR)
+
+            return draw_missing
+
+        def draw() -> None:
+            self.tags.controls(tag.tag_id, tag.kind)
+            remove = partial(self.tags.ask, tag.tag_id, tag.kind, adding=False)
+            self.panel.tag(tag, lambda member: remove(member=member))
+
+        return draw
 
     def _recipe(self, data: RecipeShowData) -> None:
         self.editor.actions(data, lambda: self.visit(Page("edit", data.recipe_id)))

@@ -10,8 +10,9 @@ from typing import Any
 
 import dearpygui.dearpygui as dpg
 
-from protocol.changes import ChangeData, EditData
+from protocol.changes import EditData
 from protocol.recipes import RecipeShowData
+from rclient.dialogs import confirm, draw_diff, outcome
 from rclient.editor import ID_KEYS, Draft, FieldDraft, about_disable, about_restore, make_draft
 from rclient.session import Session, SessionError
 from rclient.transport import TransportError
@@ -20,7 +21,6 @@ _MUTED = (150, 150, 160)
 _PROBLEM = (240, 170, 60)
 _ERROR = (235, 110, 100)
 _HEADING = (130, 180, 240)
-_ADDED = (130, 210, 130)
 _PAGE = "page-body"
 _FAILURES = (SessionError, TransportError)
 
@@ -29,14 +29,6 @@ Written = Callable[[str], None]
 
 def _text(parent: int | str, text: str, color: tuple[int, ...] = (-255, 0, 0, 255)) -> None:
     dpg.add_text(text, parent=parent, wrap=0, color=color)
-
-
-def _outcome(done: str, data: ChangeData) -> str:
-    lines = [done, *data.warnings]
-    if data.reload is not None:
-        reload = data.reload
-        lines.append("Game reloaded." if reload.sent else f"Reload failed: {reload.error}")
-    return "\n".join(lines)
 
 
 class Editor:
@@ -70,26 +62,6 @@ class Editor:
             )
         dpg.add_text("", tag="action-error", parent=_PAGE, wrap=0, color=_ERROR)
 
-    def _confirm(self, lines: list[str], action: Callable[[], None] | None) -> None:
-        if dpg.does_item_exist("confirm"):
-            dpg.delete_item("confirm")
-        with dpg.window(tag="confirm", modal=True, label="Confirm", width=520, pos=(300, 220)):
-            for line in lines:
-                dpg.add_text(line, wrap=500)
-
-            def accept() -> None:
-                dpg.delete_item("confirm")
-                if action:
-                    action()
-
-            with dpg.group(horizontal=True):
-                if action:
-                    dpg.add_button(label="Confirm", callback=lambda: accept())
-                dpg.add_button(
-                    label="Cancel" if action else "Close",
-                    callback=lambda: dpg.delete_item("confirm"),
-                )
-
     def ask_disable(self, data: RecipeShowData) -> None:
         pack, reload = self.pack, self.reload
         try:
@@ -105,9 +77,9 @@ class Editor:
             except _FAILURES as exc:
                 dpg.set_value("action-error", str(exc))
                 return
-            self.written(_outcome(f"Disabled in {pack}.", done))
+            self.written(outcome(f"Disabled in {pack}.", done))
 
-        self._confirm(lines, None if preview.already_disabled else apply)
+        confirm(lines, None if preview.already_disabled else apply)
 
     def ask_restore(self, data: RecipeShowData) -> None:
         pack, reload = self.pack, self.reload
@@ -123,10 +95,10 @@ class Editor:
             except _FAILURES as exc:
                 dpg.set_value("action-error", str(exc))
                 return
-            self.written(_outcome(f"Restored: removed from {pack}.", done))
+            self.written(outcome(f"Restored: removed from {pack}.", done))
 
         lines = about_restore(data, preview, pack)
-        self._confirm(lines, apply if preview.changed else None)
+        confirm(lines, apply if preview.changed else None)
 
     # -- the edit page ----------------------------------------------------------
 
@@ -197,7 +169,16 @@ class Editor:
 
         for index, row in enumerate(draft.rows):
             with dpg.group(horizontal=True, parent="fields"):
-                if row.symbol is not None:
+                if row.new:
+                    item = dpg.add_input_text(
+                        width=30,
+                        hint="key",
+                        default_value=row.symbol or "",
+                        callback=typed,
+                        user_data=(row, "symbol"),
+                    )
+                    dpg.bind_item_handler_registry(item, self._on_leave())
+                elif row.symbol is not None:
                     dpg.add_text(row.symbol)
                 dpg.add_combo(
                     list(ID_KEYS),
@@ -206,7 +187,8 @@ class Editor:
                     callback=chosen,
                     user_data=(row, "key"),
                 )
-                for name, width, hint in (("ref", 250, "mod:name"), ("amount", 50, "count")):
+                # The ID takes what the count and the remove button leave of the panel.
+                for name, width, hint in (("ref", -110, "mod:name"), ("amount", 60, "count")):
                     item = dpg.add_input_text(
                         width=width,
                         hint=hint,
@@ -215,15 +197,15 @@ class Editor:
                         user_data=(row, name),
                     )
                     dpg.bind_item_handler_registry(item, self._on_leave())
-                if draft.mode == "stacks":
+                if draft.mode in ("stacks", "keyed"):
                     dpg.add_button(
                         label="x",
                         user_data=(draft, index),
                         callback=lambda _s, _a, target: self._remove(*target),
                     )
-        if draft.mode == "stacks":
+        if draft.mode in ("stacks", "keyed"):
             dpg.add_button(
-                label="+ Add",
+                label="+ Add key" if draft.mode == "keyed" else "+ Add",
                 parent="fields",
                 user_data=draft,
                 callback=lambda _s, _a, target: self._add(target),
@@ -268,9 +250,7 @@ class Editor:
             _text("preview", line, _PROBLEM)
         for name in result.other_packs:
             _text("preview", f"pack {name} also has this recipe and may override it.", _PROBLEM)
-        for line in result.diff:
-            color = _ADDED if line.startswith("+") else _ERROR if line.startswith("-") else _MUTED
-            _text("preview", line, color)
+        draw_diff("preview", result.diff)
         if not result.unchanged:
             self._previewed = edits
             dpg.configure_item("apply", enabled=True)
@@ -287,4 +267,4 @@ class Editor:
         except _FAILURES as exc:
             _text("preview", str(exc), _ERROR)
             return
-        self.written(_outcome(f"Saved to the pack {self.pack}.", result))
+        self.written(outcome(f"Saved to the pack {self.pack}.", result))
