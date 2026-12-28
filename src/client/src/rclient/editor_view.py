@@ -12,8 +12,9 @@ import dearpygui.dearpygui as dpg
 
 from protocol.changes import EditData
 from protocol.recipes import RecipeShowData
+from rclient import suggest_view
 from rclient.dialogs import confirm, draw_diff, outcome
-from rclient.editor import ID_KEYS, Draft, FieldDraft, about_disable, about_restore, make_draft
+from rclient.editor import ID_KEYS, Draft, FieldDraft, Row, about_disable, about_restore, make_draft
 from rclient.session import Session, SessionError
 from rclient.transport import TransportError
 
@@ -168,6 +169,7 @@ class Editor:
             self.preview()
 
         for index, row in enumerate(draft.rows):
+            ref: int | str = 0
             with dpg.group(horizontal=True, parent="fields"):
                 if row.new:
                     item = dpg.add_input_text(
@@ -197,12 +199,16 @@ class Editor:
                         user_data=(row, name),
                     )
                     dpg.bind_item_handler_registry(item, self._on_leave())
+                    if name == "ref":
+                        ref = item
                 if draft.mode in ("stacks", "keyed"):
                     dpg.add_button(
                         label="x",
                         user_data=(draft, index),
                         callback=lambda _s, _a, target: self._remove(*target),
                     )
+            holder = dpg.add_group(parent="fields", indent=20)
+            self._suggest_under(ref, holder, row)
         if draft.mode in ("stacks", "keyed"):
             dpg.add_button(
                 label="+ Add key" if draft.mode == "keyed" else "+ Add",
@@ -210,6 +216,19 @@ class Editor:
                 user_data=draft,
                 callback=lambda _s, _a, target: self._add(target),
             )
+
+    def _suggest_under(self, ref: int | str, holder: int | str, row: Row) -> None:
+        def chosen(value: str) -> None:
+            row.ref = value
+            dpg.set_value(ref, value)
+            self.preview()
+
+        def typed(_sender: Any, value: str) -> None:
+            row.ref = value
+            self._changed()
+            suggest_view.show(self.session, holder, row.key, value, chosen)
+
+        dpg.configure_item(ref, callback=typed)
 
     def _add(self, draft: FieldDraft) -> None:
         draft.add_row()

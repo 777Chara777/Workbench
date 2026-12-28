@@ -10,6 +10,7 @@ from typing import Any
 
 import dearpygui.dearpygui as dpg
 
+from rclient import suggest_view
 from rclient.dialogs import confirm, outcome
 from rclient.editor import DEFAULT_PACK, about_tag
 from rclient.session import Session, SessionError
@@ -34,15 +35,21 @@ class TagEditor:
             if member:
                 self.ask(tag_id, folder, member, adding=True)
 
+        def chosen(value: str) -> None:
+            dpg.set_value("tag-member", value)
+
+        def typed(_sender: Any, value: str) -> None:
+            # Blocks, entity types and other kinds have no list to suggest from.
+            if folder in ("items", "fluids"):
+                key = "fluid" if folder == "fluids" else "item"
+                suggest_view.show(self.session, "tag-hints", key, value, chosen)
+
         with dpg.group(horizontal=True, parent=_PAGE):
             dpg.add_input_text(
-                tag="tag-member",
-                width=-70,
-                hint="mod:item or #mod:tag",
-                on_enter=True,
-                callback=add,
+                tag="tag-member", width=-70, hint="mod:item or #mod:tag", callback=typed
             )
             dpg.add_button(label="Add", callback=add)
+        dpg.add_group(tag="tag-hints", parent=_PAGE)
         with dpg.group(horizontal=True, parent=_PAGE):
             dpg.add_text("Pack", color=_MUTED)
             dpg.add_input_text(

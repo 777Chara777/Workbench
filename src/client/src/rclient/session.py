@@ -21,6 +21,7 @@ from protocol.changes import (
 )
 from protocol.check import CHECK_RUN, CheckData
 from protocol.envelope import Request
+from protocol.items import ITEMS_SEARCH, ItemSearchData
 from protocol.modpack import MODPACK_SCAN, ModpackScanData
 from protocol.recipes import (
     RECIPE_FIND,
@@ -30,7 +31,7 @@ from protocol.recipes import (
     RecipeListData,
     RecipeShowData,
 )
-from protocol.tags import TAGS_SHOW, TagShowData
+from protocol.tags import TAGS_LIST, TAGS_SHOW, TagListData, TagShowData
 from rclient.transport import OnProgress, Transport
 
 
@@ -146,3 +147,11 @@ class Session:
 
     def reload_game(self) -> ReloadData:
         return ReloadData.model_validate(self._ask(SERVER_RELOAD, {}, None))
+
+    def search_items(self, query: str) -> ItemSearchData:
+        payload = {"query": query, "limit": 50}
+        return ItemSearchData.model_validate(self._ask(ITEMS_SEARCH, payload, None))
+
+    def search_tags(self, query: str, folder: str) -> TagListData:
+        payload = {"query": query, "kind": folder, "limit": 500}
+        return TagListData.model_validate(self._ask(TAGS_LIST, payload, None))
