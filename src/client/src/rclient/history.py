@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True, slots=True)
 class Page:
-    kind: str  # "recipe", "edit", "item" or "tag"
+    kind: str  # "recipe", "edit", "item", "tag" or "check"
     target: str
     folder: str = ""  # the kind of a tag: "items", "fluids"
 

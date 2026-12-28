@@ -15,6 +15,7 @@ import dearpygui.dearpygui as dpg
 from protocol.recipes import RecipeShowData
 from protocol.wire import Progress
 from rclient.browser import ANY, CHANGES, STATUSES, Browser, options
+from rclient.check_view import CheckPage
 from rclient.editor import default_pack
 from rclient.editor_view import Editor
 from rclient.history import History, Page
@@ -49,6 +50,7 @@ class App:
         self.panel = Panel("page-body", self.visit)
         self.editor = Editor(session, self.written)
         self.tags = TagEditor(session, self.written)
+        self.checks = CheckPage(session, self.panel.link, self.written, self.progressed, self.done)
         self.notice = ""  # what the last change did, shown once above the page
         self.pack_for = ""  # the recipe the pack field was filled in for
 
@@ -72,6 +74,9 @@ class App:
                     )
                     dpg.add_button(label="Browse...", callback=lambda: dpg.show_item("dialog"))
                     dpg.add_button(label="Open", callback=self.open)
+            with dpg.group(horizontal=True):
+                dpg.add_button(label="Check server", callback=lambda: self.check())
+                dpg.add_button(label="Reload game", callback=lambda: self.reload_game())
             dpg.add_progress_bar(tag="progress", width=-1, show=False)
             dpg.add_text("Open a server folder to see its recipes.", tag="status", color=_MUTED)
             dpg.add_separator()
@@ -173,6 +178,33 @@ class App:
         finally:
             dpg.configure_item("progress", show=False)
 
+    def done(self) -> None:
+        dpg.configure_item("progress", show=False)
+
+    def check(self) -> None:
+        if self.opened:
+            self.visit(Page("check", ""))
+        else:
+            self._say("Open a server folder first.", _ERROR)
+
+    def check_again(self) -> None:
+        self.checks.forget()
+        self.show_page()
+
+    def reload_game(self) -> None:
+        if not self.opened:
+            self._say("Open a server folder first.", _ERROR)
+            return
+        try:
+            result = self.session.reload_game()
+        except (SessionError, TransportError) as exc:
+            self._say(str(exc), _ERROR)
+            return
+        if result.sent:
+            self._say(f"Game reloaded: {result.reply}", _DONE)
+        else:
+            self._say(f"Reload failed: {result.error}", _ERROR)
+
     def filtered(self, _sender: Any, value: str, name: str) -> None:
         self.browser.set_filter(name, value)
         self.refresh()
@@ -261,6 +293,9 @@ class App:
                 made = self.session.find(page.target, "output")
                 used = self.session.find(page.target, "input")
                 draw = partial(self.panel.item, made, used)
+            elif page.kind == "check":
+                report = self.checks.load()
+                draw = partial(self.checks.draw, report, self.check_again)
             else:
                 draw = self._tag(page)
         except (SessionError, TransportError) as exc:
@@ -303,11 +338,13 @@ class App:
         if page and page.kind == "edit" and not self.history.move(-1):
             self.history.visit(Page("recipe", page.target))
         self.notice = notice
+        self.checks.forget()
         self.show_page()
         self.refresh()
 
     def _close_details(self) -> None:
         self.history.clear()
+        self.checks.forget()
         self.pack_for = ""
         dpg.delete_item("page-body", children_only=True)
         dpg.add_text("Select a recipe to inspect it.", parent="page-body", color=_MUTED)

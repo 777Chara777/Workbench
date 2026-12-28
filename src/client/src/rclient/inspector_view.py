@@ -42,7 +42,7 @@ class Panel:
         assert self._link_theme is not None
         return self._link_theme
 
-    def _link(self, parent: int | str, label: str, page: Page, width: int = 0) -> int | str:
+    def link(self, parent: int | str, label: str, page: Page, width: int = 0) -> int | str:
         def clicked(sender: int | str, _value: Any, target: Page) -> None:
             dpg.set_value(sender, False)
             self.open_page(target)
@@ -60,11 +60,11 @@ class Panel:
         if not slot.links:
             self._text(parent, slot.text)
         elif len(slot.links) == 1:
-            self._link(parent, slot.text, slot.links[0])
+            self.link(parent, slot.text, slot.links[0])
         else:
             for page in slot.links:
                 prefix = "#" if page.kind == "tag" else ""
-                self._link(parent, f"{prefix}{page.target}", page)
+                self.link(parent, f"{prefix}{page.target}", page)
 
     def _rows(self, parent: int | str, title: str, slots: list[Slot]) -> None:
         if not slots:
@@ -102,7 +102,7 @@ class Panel:
                         if len(cell.links) == 1:
                             holder = dpg.top_container_stack()
                             assert holder is not None
-                            item = self._link(holder, cell.text, cell.links[0], width=width)
+                            item = self.link(holder, cell.text, cell.links[0], width=width)
                         else:
                             item = dpg.add_text(cell.text or " ", wrap=width)
                         if cell.full:
@@ -158,7 +158,7 @@ class Panel:
     def _recipe_link(self, recipe: FoundRecipe) -> None:
         through = "  [through a tag]" if any(m.via_tag for m in recipe.mentions) else ""
         label = f"{recipe.recipe_id}{through}"
-        self._link(self.parent, label, Page("recipe", recipe.recipe_id))
+        self.link(self.parent, label, Page("recipe", recipe.recipe_id))
 
     def item(self, made: RecipeFindData, used: RecipeFindData) -> None:
         self._text(self.parent, made.item)
@@ -166,7 +166,7 @@ class Panel:
         if made.tags:
             self._text(self.parent, "In tags", _HEADING)
             for tag in made.tags:
-                self._link(self.parent, f"#{tag}", Page("tag", tag, "items"))
+                self.link(self.parent, f"#{tag}", Page("tag", tag, "items"))
         self._found("Made by", made)
         self._found("Used in", used)
 
@@ -181,7 +181,7 @@ class Panel:
                 ("Includes a broken tag", data.broken),
             ):
                 for tag in tags:
-                    self._link(self.parent, f"{label}: #{tag}", Page("tag", tag, data.kind))
+                    self.link(self.parent, f"{label}: #{tag}", Page("tag", tag, data.kind))
         self._text(self.parent, f"Contains ({len(data.values)})", _HEADING)
         for value in data.values:
             row = dpg.add_group(horizontal=True, parent=self.parent)
@@ -193,13 +193,13 @@ class Panel:
             )
             # Only items and fluids have recipes to go to.
             if data.kind in ("items", "fluids"):
-                self._link(row, value.value, Page("item", value.value), width=400)
+                self.link(row, value.value, Page("item", value.value), width=400)
             else:
                 self._text(row, value.value)
         if data.references:
             self._text(self.parent, "Includes tags", _HEADING)
             for tag in data.references:
-                self._link(self.parent, f"#{tag}", Page("tag", tag, data.kind))
+                self.link(self.parent, f"#{tag}", Page("tag", tag, data.kind))
         self._text(self.parent, f"Defined in ({len(data.files)}), in load order", _HEADING)
         for file in data.files:
             note = "  [replaces earlier]" if file.replace else ""
@@ -214,4 +214,4 @@ class Panel:
                 if page is None:
                     self._text(node, text)
                 else:
-                    self._link(node, text, page)
+                    self.link(node, text, page)

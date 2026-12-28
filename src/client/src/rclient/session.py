@@ -5,16 +5,21 @@ from __future__ import annotations
 from typing import Any
 
 from protocol.changes import (
+    CHECK_FIX,
     RECIPES_DISABLE,
     RECIPES_EDIT,
     RECIPES_RESTORE,
+    SERVER_RELOAD,
     TAGS_ADD,
     TAGS_REMOVE,
     DisableData,
     EditData,
+    FixData,
+    ReloadData,
     RestoreData,
     TagEditData,
 )
+from protocol.check import CHECK_RUN, CheckData
 from protocol.envelope import Request
 from protocol.modpack import MODPACK_SCAN, ModpackScanData
 from protocol.recipes import (
@@ -129,3 +134,15 @@ class Session:
         }
         kind = TAGS_ADD if adding else TAGS_REMOVE
         return TagEditData.model_validate(self._ask(kind, payload, None))
+
+    def check(self, on_progress: OnProgress | None = None) -> CheckData:
+        return CheckData.model_validate(self._ask(CHECK_RUN, {}, on_progress))
+
+    def fix(
+        self, pack: str, *, unsafe: bool = False, dry_run: bool = False, reload: bool = False
+    ) -> FixData:
+        payload = {"pack": pack, "unsafe_fixes": unsafe, "dry_run": dry_run, "reload": reload}
+        return FixData.model_validate(self._ask(CHECK_FIX, payload, None))
+
+    def reload_game(self) -> ReloadData:
+        return ReloadData.model_validate(self._ask(SERVER_RELOAD, {}, None))
