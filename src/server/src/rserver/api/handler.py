@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from protocol.assets import ASSETS_USE
 from protocol.envelope import ProtocolError, Request, Response
 from protocol.modpack import (
     MODPACK_SCAN,
@@ -305,8 +306,8 @@ def _dispatch(request: Request, state: ServerState | None) -> Response:
         return _error(request, "version_mismatch", f"Server supports protocol {PROTOCOL_VERSION}")
     if request.type == "ping":
         return _ok(request, {"server_protocol_version": PROTOCOL_VERSION})
-    if request.type == INTEGRATIONS_VALIDATE and state.served is not None:
-        return _error(request, "forbidden", "Files can be validated only in-process")
+    if request.type in (INTEGRATIONS_VALIDATE, ASSETS_USE) and state.served is not None:
+        return _error(request, "forbidden", "Paths to files can be given only in-process")
     if request.type == MODPACK_SCAN:
         return _handle_scan(request, state)
     if request.type == RECIPE_LIST:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from protocol.assets import ASSETS_DOWNLOAD, ASSETS_STATUS, ASSETS_USE, AssetsData
 from protocol.changes import (
     CHECK_FIX,
     RECIPES_DISABLE,
@@ -160,3 +161,12 @@ class Session:
     def icons(self, item_ids: list[str]) -> IconsData:
         payload = {"item_ids": item_ids}
         return IconsData.model_validate(self._ask(ICONS_GET, payload, None))
+
+    def assets(self) -> AssetsData:
+        return AssetsData.model_validate(self._ask(ASSETS_STATUS, {}, None))
+
+    def use_client_jar(self, path: str) -> AssetsData:
+        return AssetsData.model_validate(self._ask(ASSETS_USE, {"path": path}, None))
+
+    def download_client(self, on_progress: OnProgress | None = None) -> AssetsData:
+        return AssetsData.model_validate(self._ask(ASSETS_DOWNLOAD, {}, on_progress))

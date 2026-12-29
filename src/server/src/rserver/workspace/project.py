@@ -19,7 +19,8 @@ from rserver.integrations.loader import RegistryLoad, load_registry, user_integr
 from rserver.integrations.registry import IntegrationRegistry
 from rserver.recipes.datapack_state import PackRecipe, classify_pack_recipes, read_pack_json
 from rserver.recipes.lookup import find_jar_recipes, iter_jar_recipe_json, read_jar_recipe
-from rserver.sources.assets import DEFAULT_LANG, ItemCatalog, ItemEntry, scan_assets
+from rserver.sources.assets import DEFAULT_LANG, ItemCatalog, ItemEntry, jar_items, scan_assets
+from rserver.sources.client_jar import ClientJar, find_client_jar
 from rserver.sources.datapack import DatapackInfo, DatapackScanResult, scan_datapacks
 from rserver.sources.icons import IconIndex
 from rserver.sources.modpack import ModpackScanError, ModpackScanResult, scan_modpack
@@ -152,15 +153,26 @@ class Project:
 
     @cached_property
     def icons(self) -> IconIndex:
-        return IconIndex(self.scan)
+        client = self.client_jar
+        return IconIndex(self.scan, str(client.path) if client else None)
+
+    @cached_property
+    def client_jar(self) -> ClientJar | None:
+        return find_client_jar(self.root, self.minecraft_version)
+
+    def forget_assets(self) -> None:
+        """Another client JAR: names and pictures have to be read again."""
+        self.__dict__.pop("client_jar", None)
+        self.__dict__.pop("icons", None)
+        self._catalogs.clear()
 
     def catalog(self, lang: str = DEFAULT_LANG) -> ItemCatalog:
         """The items that exist: from assets, from the game's own data and from your list."""
         if lang not in self._catalogs:
-            self._catalogs[lang] = self._extend_catalog(scan_assets(self.scan, lang))
+            self._catalogs[lang] = self._extend_catalog(scan_assets(self.scan, lang), lang)
         return self._catalogs[lang]
 
-    def _extend_catalog(self, catalog: ItemCatalog) -> ItemCatalog:
+    def _extend_catalog(self, catalog: ItemCatalog, lang: str) -> ItemCatalog:
         items = dict(catalog.items)
         namespaces = set(catalog.namespaces)
         if self.vanilla is not None:
@@ -169,6 +181,16 @@ class Project:
                 if item_id not in items:
                     items[item_id] = ItemEntry(item_id, None, source, ("vanilla_data",), None)
                 namespaces.add(item_id.partition(":")[0])
+        if self.client_jar is not None:
+            client = jar_items(self.root, str(self.client_jar.path), lang)
+            for item_id, entry in client.items():
+                if not item_id.startswith("minecraft:"):
+                    continue
+                if item_id in items:
+                    items[item_id] = dataclasses.replace(items[item_id], name=entry.name)
+                elif "model" in entry.sources:
+                    items[item_id] = entry
+                    namespaces.add("minecraft")
         listed, wildcards = read_known_items(self.known_items_file)
         for item_id in listed:
             if item_id not in items:

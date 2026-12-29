@@ -24,6 +24,7 @@ from rclient.inspector import sheets
 from rclient.inspector_view import Panel
 from rclient.session import Session, SessionError
 from rclient.tag_view import TagEditor
+from rclient.textures_view import Textures
 from rclient.transport import TransportError
 
 _MUTED = (150, 150, 160)
@@ -54,6 +55,9 @@ class App:
         self.panel = Panel("page-body", self.visit, self.icons)
         self.editor = Editor(session, self.written)
         self.tags = TagEditor(session, self.written)
+        self.textures = Textures(
+            session, bool(remote), self.textures_changed, self.progressed, self.done
+        )
         self.checks = CheckPage(session, self.panel.link, self.written, self.progressed, self.done)
         self.notice = ""  # what the last change did, shown once above the page
         self.pack_for = ""  # the recipe the pack field was filled in for
@@ -81,6 +85,7 @@ class App:
             with dpg.group(horizontal=True):
                 dpg.add_button(label="Check server", callback=lambda: self.check())
                 dpg.add_button(label="Reload game", callback=lambda: self.reload_game())
+                dpg.add_button(label="Game textures", callback=lambda: self.show_textures())
             dpg.add_progress_bar(tag="progress", width=-1, show=False)
             dpg.add_text("Open a server folder to see its recipes.", tag="status", color=_MUTED)
             dpg.add_separator()
@@ -208,6 +213,20 @@ class App:
             self._say(f"Game reloaded: {result.reply}", _DONE)
         else:
             self._say(f"Reload failed: {result.error}", _ERROR)
+
+    def show_textures(self) -> None:
+        if self.opened:
+            self.textures.open()
+        else:
+            self._say("Open a server folder first.", _ERROR)
+
+    def textures_changed(self) -> None:
+        """Draw everything again: the old pictures are gone."""
+        self._clear()
+        dpg.delete_item("page-body", children_only=True)
+        self.icons.clear()
+        self.refresh()
+        self.show_page()
 
     def filtered(self, _sender: Any, value: str, name: str) -> None:
         self.browser.set_filter(name, value)

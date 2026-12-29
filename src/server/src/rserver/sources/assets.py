@@ -115,6 +115,23 @@ def scan_assets(scan: ModpackScanResult, lang: str = DEFAULT_LANG) -> ItemCatalo
     return ItemCatalog(items, namespaces, tuple(warnings))
 
 
+def jar_items(root: Path, jar_path: str, lang: str) -> dict[str, ItemEntry]:
+    """The items of one JAR, for the game client whose assets are not among the mods."""
+    drafts: dict[str, _Draft] = {}
+    textures: dict[str, str] = {}
+    try:
+        with open_jar(root, jar_path) as archive:
+            _read_jar(archive, jar_path, lang, drafts, textures, [])
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return {}
+    return {
+        item_id: ItemEntry(
+            item_id, draft.name, jar_path, tuple(sorted(draft.sources)), textures.get(item_id)
+        )
+        for item_id, draft in drafts.items()
+    }
+
+
 def _read_jar(
     archive: zipfile.ZipFile,
     jar_path: str,
