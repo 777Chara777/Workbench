@@ -2,7 +2,7 @@
 
 The item's model says which texture is its picture. A block has no flat picture of its own, so
 one of its faces stands for it. Nothing is rendered in 3D, and the game's own textures are not
-in a server, so ``minecraft`` items have no icon here.
+in a server: ``minecraft`` items have an icon only when a client JAR is given.
 """
 
 from __future__ import annotations
@@ -27,14 +27,17 @@ _SIZE_LIMIT = 256 * 1024
 class IconIndex:
     """Where every model and texture is. The files themselves are read on request."""
 
-    def __init__(self, scan: ModpackScanResult) -> None:
+    def __init__(self, scan: ModpackScanResult, client_jar: str | None = None) -> None:
         self.root = Path(scan.modpack_path)
         self.models: dict[str, tuple[str, str]] = {}  # "mod:item/x" -> (jar, file)
         self.textures: dict[str, tuple[str, str]] = {}
-        for mod in track(scan.mods, "Indexing textures"):
+        jars = [mod.jar_path for mod in scan.mods]
+        if client_jar:
+            jars.append(client_jar)  # last, so a mod can replace a texture of the game
+        for jar_path in track(jars, "Indexing textures"):
             try:
-                with open_jar(self.root, mod.jar_path) as archive:
-                    self._add(archive.namelist(), mod.jar_path)
+                with open_jar(self.root, jar_path) as archive:
+                    self._add(archive.namelist(), jar_path)
             except (OSError, KeyError, zipfile.BadZipFile):
                 continue
 

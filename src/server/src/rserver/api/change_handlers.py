@@ -6,6 +6,12 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
+from protocol.assets import (
+    ASSETS_DOWNLOAD,
+    ASSETS_USE,
+    AssetsParams,
+    UseClientJarParams,
+)
 from protocol.changes import (
     CHECK_FIX,
     RECIPES_DISABLE,
@@ -28,7 +34,7 @@ from protocol.changes import (
     TagEditParams,
     WriteParams,
 )
-from rserver.api import check_handlers
+from rserver.api import asset_handlers, check_handlers
 from rserver.workspace.changes import (
     apply_item_fixes,
     disable_recipes,
@@ -222,4 +228,6 @@ CHANGE_REQUESTS = {
     TAGS_REMOVE: (TagEditParams, tags_remove),
     CHECK_FIX: (FixParams, fix),
     SERVER_RELOAD: (ReloadParams, reload_server),
+    ASSETS_USE: (UseClientJarParams, asset_handlers.use_client_jar),
+    ASSETS_DOWNLOAD: (AssetsParams, asset_handlers.download),
 }
