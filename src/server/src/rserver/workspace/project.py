@@ -21,6 +21,7 @@ from rserver.recipes.datapack_state import PackRecipe, classify_pack_recipes, re
 from rserver.recipes.lookup import find_jar_recipes, iter_jar_recipe_json, read_jar_recipe
 from rserver.sources.assets import DEFAULT_LANG, ItemCatalog, ItemEntry, scan_assets
 from rserver.sources.datapack import DatapackInfo, DatapackScanResult, scan_datapacks
+from rserver.sources.icons import IconIndex
 from rserver.sources.modpack import ModpackScanError, ModpackScanResult, scan_modpack
 from rserver.sources.tags import TagIndex, scan_tags
 from rserver.sources.vanilla import VanillaJar, find_vanilla, vanilla_item_ids
@@ -148,6 +149,10 @@ class Project:
     def known_items_file(self) -> Path:
         """Items you say exist although no assets show it (``workbench/known_items.txt``)."""
         return self.root / "workbench" / "known_items.txt"
+
+    @cached_property
+    def icons(self) -> IconIndex:
+        return IconIndex(self.scan)
 
     def catalog(self, lang: str = DEFAULT_LANG) -> ItemCatalog:
         """The items that exist: from assets, from the game's own data and from your list."""

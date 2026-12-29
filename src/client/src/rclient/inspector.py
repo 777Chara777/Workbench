@@ -172,6 +172,16 @@ def _issues(version: RecipeVersion) -> list[str]:
     return lines
 
 
+def item_ids(versions: list[VersionSheet]) -> list[str]:
+    """Every item a page links to, for loading the icons at once."""
+    parts = [part for version in versions for part in version.parts]
+    slots = [s for p in parts for s in (*p.inputs, *p.outputs)]
+    slots += [s for p in parts for step in p.steps for s in step.slots]
+    cells = [c for p in parts for row in p.grid for c in row]
+    links = [link for holder in (*slots, *cells) for link in holder.links]
+    return list(dict.fromkeys(link.target for link in links if link.kind == "item"))
+
+
 def sheets(versions: list[RecipeVersion]) -> list[VersionSheet]:
     """The version the game uses comes first."""
     found: list[VersionSheet] = []

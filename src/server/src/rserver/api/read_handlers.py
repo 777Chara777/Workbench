@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from protocol.check import CHECK_RUN, CheckParams
+from protocol.icons import ICONS_GET, IconsData, IconsParams
 from protocol.items import ITEMS_SEARCH, ItemSearchData, ItemSearchParams, ItemSummary
 from protocol.server_info import (
     DATAPACKS_LIST,
@@ -64,6 +66,14 @@ def _search_items(project: Project, params: ItemSearchParams) -> ItemSearchData:
         ],
         namespaces=dict(counts),
         warnings=[f"{w.path}: {w.message}" for w in catalog.warnings],
+    )
+
+
+def _icons(project: Project, params: IconsParams) -> IconsData:
+    found = project.icons.icons(params.item_ids)
+    return IconsData(
+        icons={item: base64.b64encode(data).decode("ascii") for item, data in found.items()},
+        missing=[item for item in params.item_ids if item not in found],
     )
 
 
@@ -130,6 +140,7 @@ READ_REQUESTS: dict[str, ReadHandler] = {
     TAGS_LIST: (TagListParams, _list_tags),
     TAGS_SHOW: (TagShowParams, _show_tag),
     CHECK_RUN: (CheckParams, check_handlers.run_check),
+    ICONS_GET: (IconsParams, _icons),
     INFO_GET: (InfoParams, server_handlers.info),
     DATAPACKS_LIST: (DatapacksParams, server_handlers.datapacks),
     PACK_LIST: (PackListParams, server_handlers.pack_list),

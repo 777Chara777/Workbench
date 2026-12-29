@@ -40,6 +40,7 @@ from protocol.version import PROTOCOL_VERSION
 from rserver.api.change_handlers import CHANGE_REQUESTS
 from rserver.api.read_handlers import READ_REQUESTS, NotFoundError
 from rserver.progress import Report, reporting
+from rserver.workspace.effective import result_item
 from rserver.workspace.project import Project, ProjectError
 from rserver.workspace.queries import RecipeEntry, build_recipe_index
 from rserver.workspace.recipe_views import PartView, find_item_uses, view_recipe
@@ -173,6 +174,7 @@ def _handle_recipe_list(request: Request, state: ServerState) -> Response:
                 change=e.change,
                 mod_source=e.mod_source,
                 packs=list(e.packs),
+                result=e.result,
             )
             for e in page
         ],
@@ -208,6 +210,7 @@ def _handle_recipe_find(request: Request, state: ServerState) -> Response:
                 change=uses.recipes[hit.recipe_id].change,
                 mod_source=uses.recipes[hit.recipe_id].mod_source,
                 packs=list(uses.recipes[hit.recipe_id].packs),
+                result=result_item(uses.recipes[hit.recipe_id].data),
             )
             for hit, through in uses.hits[params.offset : params.offset + params.limit]
         ],
