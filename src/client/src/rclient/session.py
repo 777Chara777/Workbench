@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from protocol.assets import ASSETS_DOWNLOAD, ASSETS_STATUS, ASSETS_USE, AssetsData
@@ -44,11 +45,13 @@ class SessionError(Exception):
 class Session:
     def __init__(self, transport: Transport) -> None:
         self._transport = transport
+        self._lock = threading.Lock()  # icons are asked for from a second thread
 
     def _ask(
         self, kind: str, payload: dict[str, Any], on_progress: OnProgress | None
     ) -> dict[str, Any]:
-        response = self._transport.send(Request(type=kind, payload=payload), on_progress)
+        with self._lock:
+            response = self._transport.send(Request(type=kind, payload=payload), on_progress)
         if response.error is not None:
             raise SessionError(response.error.message)
         return response.payload

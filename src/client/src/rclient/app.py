@@ -265,16 +265,13 @@ class App:
         dpg.set_value("page", self.browser.received(data))
         dpg.configure_item("filter-namespace", items=options(data.namespaces))
         dpg.configure_item("filter-recipe_type", items=options(data.recipe_types))
-        self.icons.fetch([r.result for r in data.recipes if r.result])
         self.rows = []
         for recipe in data.recipes:
             with dpg.table_row(parent="recipes"):
                 with dpg.group(horizontal=True):
-                    texture = self.icons.texture(recipe.result) if recipe.result else None
-                    if texture is None:
-                        dpg.add_spacer(width=_LIST_ICON)
-                    else:
-                        dpg.add_image(texture, width=_LIST_ICON, height=_LIST_ICON)
+                    holder = dpg.top_container_stack()
+                    assert holder is not None
+                    self.icons.image(recipe.result, holder, _LIST_ICON)
                     cell = dpg.add_selectable(
                         label=recipe.recipe_id,
                         span_columns=True,
@@ -393,6 +390,7 @@ class App:
         dpg.setup_dearpygui()
         dpg.show_viewport()
         dpg.set_primary_window("main", True)
+        self.icons.start()
         # After the first frame, so the window is visible while the folder is read.
         if self.remote or self.folder:
             dpg.set_frame_callback(2, self.open)

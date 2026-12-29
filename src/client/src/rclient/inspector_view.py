@@ -187,18 +187,12 @@ class Panel:
         through = "  [through a tag]" if any(m.via_tag for m in recipe.mentions) else ""
         label = f"{recipe.recipe_id}{through}"
         row = dpg.add_group(horizontal=True, parent=self.parent)
-        texture = self.icons.texture(recipe.result) if recipe.result else None
-        if texture is not None:
-            dpg.add_image(texture, parent=row, width=ICON_SIZE, height=ICON_SIZE)
+        self.icons.image(recipe.result, row)
         self.link(row, label, Page("recipe", recipe.recipe_id), width=400)
 
     def item(self, made: RecipeFindData, used: RecipeFindData) -> None:
-        shown = [*made.recipes[:_LIST_LIMIT], *used.recipes[:_LIST_LIMIT]]
-        self.icons.fetch([made.item, *(r.result for r in shown if r.result)])
         title = dpg.add_group(horizontal=True, parent=self.parent)
-        texture = self.icons.texture(made.item)
-        if texture is not None:
-            dpg.add_image(texture, parent=title, width=ICON_SIZE, height=ICON_SIZE)
+        self.icons.image(made.item, title)
         self._text(title, made.item)
         dpg.add_separator(parent=self.parent)
         if made.tags:
@@ -209,8 +203,6 @@ class Panel:
         self._found("Used in", used)
 
     def tag(self, data: TagShowData, remove: Callable[[str], None]) -> None:
-        if data.kind == "items":
-            self.icons.fetch([value.value for value in data.values])
         self._text(self.parent, f"#{data.tag_id}  ({data.kind} tag)")
         dpg.add_separator(parent=self.parent)
         if data.missing or data.cycles or data.broken:
@@ -233,9 +225,7 @@ class Panel:
             )
             # Only items and fluids have recipes to go to.
             if data.kind in ("items", "fluids"):
-                texture = self.icons.texture(value.value)
-                if texture is not None:
-                    dpg.add_image(texture, parent=row, width=ICON_SIZE, height=ICON_SIZE)
+                self.icons.image(value.value if data.kind == "items" else None, row)
                 self.link(row, value.value, Page("item", value.value), width=360)
             else:
                 self._text(row, value.value)
