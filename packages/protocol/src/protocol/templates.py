@@ -50,6 +50,7 @@ class MachineTemplate(_Strict):
     # A grid for crafting, or one point per ingredient in the order of the recipe.
     inputs: Grid | list[Point]
     outputs: list[Point] = Field(min_length=1)
+    fields: dict[str, Point] = Field(default_factory=dict)
     progress: Progress | None = None
 
 

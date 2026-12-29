@@ -23,6 +23,7 @@ class Placed:
 def place(template: MachineTemplate, part: PartSheet) -> list[Placed] | None:
     """None when the recipe does not fit the machine."""
     inputs = template.inputs
+    ingredients = [s for s in part.inputs if s.path not in template.fields]
     wanted: list[tuple[int, int, tuple[Page, ...], int | None]] = []
     if isinstance(inputs, Grid):
         if part.grid:
@@ -30,21 +31,24 @@ def place(template: MachineTemplate, part: PartSheet) -> list[Placed] | None:
                 (r, c, cell.links) for r, row in enumerate(part.grid) for c, cell in enumerate(row)
             ]
         else:
-            cells = [(*divmod(i, inputs.columns), s.links) for i, s in enumerate(part.inputs)]
+            cells = [(*divmod(i, inputs.columns), s.links) for i, s in enumerate(ingredients)]
         for row, column, links in cells:
             if row >= inputs.rows or column >= inputs.columns:
                 return None
             x, y = inputs.x + column * inputs.step, inputs.y + row * inputs.step
             wanted.append((x, y, links, None))
     else:
-        if len(part.inputs) > len(inputs):
+        if len(ingredients) > len(inputs):
             return None
-        wanted += [(p.x, p.y, s.links, s.count) for p, s in zip(inputs, part.inputs, strict=False)]
+        wanted += [(p.x, p.y, s.links, s.count) for p, s in zip(inputs, ingredients, strict=False)]
     if len(part.outputs) > len(template.outputs):
         return None
     wanted += [
         (p.x, p.y, s.links, s.count) for p, s in zip(template.outputs, part.outputs, strict=False)
     ]
+    for slot in part.inputs:
+        if point := template.fields.get(slot.path):
+            wanted.append((point.x, point.y, slot.links, slot.count))
     return [Placed(x, y, links[0], count) for x, y, links, count in wanted if links]
 
 

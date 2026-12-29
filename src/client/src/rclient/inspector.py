@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from protocol.recipes import RecipeField, RecipePart, RecipeVersion
@@ -19,6 +19,7 @@ class Slot:
     text: str
     links: tuple[Page, ...] = ()  # where a click on the text leads; several for alternatives
     count: int | None = None
+    path: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +120,10 @@ def _step(number: int, step: Any) -> Step:
 
 
 def _slots(spec: RecipeField) -> list[Slot]:
+    return [replace(slot, path=spec.path) for slot in _field_slots(spec)]
+
+
+def _field_slots(spec: RecipeField) -> list[Slot]:
     value = spec.value
     if spec.kind == "keyed_stacks" and isinstance(value, dict):
         return [_slot(symbol, one) for symbol, one in value.items()]

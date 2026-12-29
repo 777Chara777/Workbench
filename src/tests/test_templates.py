@@ -24,7 +24,7 @@ def test_every_built_in_template_is_valid() -> None:
     found = load_templates([])
 
     assert found.problems == []
-    assert len(list(BUILTIN_DIR.glob("*.json"))) == 4
+    assert len(list(BUILTIN_DIR.glob("*.json"))) == 5
     assert {"minecraft:crafting_shapeless", "minecraft:smoking"} <= set(found.by_type)
 
 
@@ -104,3 +104,21 @@ def test_a_piece_is_cut_out_and_enlarged() -> None:
 
     assert cut(2, a + b, 1, 0, (1, 1), 2) == b * 4
     assert cut(2, a + b, 1, 0, (2, 1), 1) is None
+
+
+def test_the_bowl_of_a_cooking_pot_has_its_own_slot(modpack) -> None:
+    stew = {
+        "type": "farmersdelight:cooking",
+        "ingredients": [{"item": f"a:i{n}"} for n in range(6)],
+        "container": {"item": "a:bowl"},
+        "result": {"item": "a:stew"},
+    }
+    modpack.add_mod("a", {"a:stew": stew})
+    session = Session(in_process())
+    session.open(str(modpack.root))
+    part = sheets(session.show("a:stew").versions)[0].parts[0]
+
+    slots = place(_builtin("farmersdelight:cooking"), part)
+
+    assert slots is not None and len(slots) == 8
+    assert [(s.x, s.y) for s in slots if s.link.target == "a:bowl"] == [(92, 55)]
