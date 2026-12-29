@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "name": "Crafting table",
+  "recipe_types": [
+    "minecraft:crafting_shaped",
+    "minecraft:crafting_shapeless"
+  ],
+  "background": {
+    "texture": "minecraft:gui/container/crafting_table",
+    "u": 0,
+    "v": 0,
+    "width": 176,
+    "height": 83
+  },
+  "inputs": {
+    "x": 30,
+    "y": 17,
+    "columns": 3,
+    "rows": 3
+  },
+  "outputs": [
+    {
+      "x": 124,
+      "y": 35
+    }
+  ]
+}

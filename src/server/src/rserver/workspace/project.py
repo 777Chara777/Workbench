@@ -26,6 +26,7 @@ from rserver.sources.icons import IconIndex
 from rserver.sources.modpack import ModpackScanError, ModpackScanResult, scan_modpack
 from rserver.sources.tags import TagIndex, scan_tags
 from rserver.sources.vanilla import VanillaJar, find_vanilla, vanilla_item_ids
+from rserver.templates.loader import Templates, load_templates
 from rserver.versions import PROFILES, VersionProfile
 from rserver.workspace.detect import detect_loader, detect_minecraft_version, find_world_name
 from rserver.workspace.loader import load_overlay
@@ -155,6 +156,11 @@ class Project:
     def icons(self) -> IconIndex:
         client = self.client_jar
         return IconIndex(self.scan, str(client.path) if client else None)
+
+    @cached_property
+    def templates(self) -> Templates:
+        # Next to the folders of integrations: ".../integrations" -> ".../templates".
+        return load_templates([f.parent / "templates" for _, f in self.integration_folders])
 
     @cached_property
     def client_jar(self) -> ClientJar | None:

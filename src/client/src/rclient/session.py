@@ -35,6 +35,7 @@ from protocol.recipes import (
     RecipeShowData,
 )
 from protocol.tags import TAGS_LIST, TAGS_SHOW, TagListData, TagShowData
+from protocol.templates import TEMPLATES_GET, TemplateData
 from rclient.transport import OnProgress, Transport
 
 
@@ -173,3 +174,7 @@ class Session:
 
     def download_client(self, on_progress: OnProgress | None = None) -> AssetsData:
         return AssetsData.model_validate(self._ask(ASSETS_DOWNLOAD, {}, on_progress))
+
+    def template(self, recipe_type: str) -> TemplateData:
+        payload = {"recipe_type": recipe_type}
+        return TemplateData.model_validate(self._ask(TEMPLATES_GET, payload, None))

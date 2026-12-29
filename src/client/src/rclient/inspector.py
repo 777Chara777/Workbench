@@ -18,6 +18,7 @@ class Slot:
     label: str  # the field, such as "Results"
     text: str
     links: tuple[Page, ...] = ()  # where a click on the text leads; several for alternatives
+    count: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +37,7 @@ class Step:
 @dataclass
 class PartSheet:
     title: str
+    recipe_type: str = ""
     inputs: list[Slot] = field(default_factory=list)
     grid: list[list[Cell]] = field(default_factory=list)
     steps: list[Step] = field(default_factory=list)
@@ -99,7 +101,10 @@ def links_of(entry: Any) -> tuple[Page, ...]:
 
 
 def _slot(label: str, entry: Any) -> Slot:
-    return Slot(label, stack_text(entry), links_of(entry))
+    count = entry.get("count") if isinstance(entry, dict) else None
+    return Slot(
+        label, stack_text(entry), links_of(entry), count if isinstance(count, int) else None
+    )
 
 
 def _step(number: int, step: Any) -> Step:
@@ -144,6 +149,7 @@ def _part(part: RecipePart) -> PartSheet:
         sheet = PartSheet(f"{part.recipe_type}: no integration describes this type")
     else:
         sheet = PartSheet(f"{part.integration}: {part.label}  ({part.recipe_type})")
+    sheet.recipe_type = part.recipe_type or ""
     keys = next((f.value for f in part.fields if f.kind == "keyed_stacks"), {})
     for spec in part.fields:
         if spec.kind == "pattern" and isinstance(spec.value, list):

@@ -15,6 +15,7 @@ from protocol.tags import TagShowData
 from rclient.history import Page
 from rclient.icons import ICON_SIZE, IconStore
 from rclient.inspector import Cell, PartSheet, Slot, VersionSheet, item_ids, stack_text
+from rclient.machine_view import Machines
 
 _MUTED = (150, 150, 160)
 _PROBLEM = (240, 170, 60)
@@ -27,8 +28,9 @@ Open = Callable[[Page], None]
 
 
 class Panel:
-    def __init__(self, parent: str, open_page: Open, icons: IconStore) -> None:
+    def __init__(self, parent: str, open_page: Open, icons: IconStore, machines: Machines) -> None:
         self.icons = icons
+        self.machines = machines
         self.parent = parent
         self.open_page = open_page
         self._link_theme: int | str | None = None
@@ -138,7 +140,8 @@ class Panel:
 
     def _part(self, parent: int | str, part: PartSheet) -> None:
         self._text(parent, part.title)
-        self._grid(parent, part.grid)
+        if not self.machines.draw(parent, part):
+            self._grid(parent, part.grid)
         self._rows(parent, "Inputs", part.inputs)
         if part.steps:
             self._text(parent, "Steps", _HEADING)

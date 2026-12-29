@@ -37,6 +37,7 @@ from protocol.tags import (
     TagShowParams,
     TagValue,
 )
+from protocol.templates import TEMPLATES_GET, TemplateData, TemplateParams
 from rserver.api import asset_handlers, check_handlers, server_handlers
 from rserver.sources.tags import canonical_folder
 from rserver.workspace.project import Project
@@ -75,6 +76,17 @@ def _icons(project: Project, params: IconsParams) -> IconsData:
     return IconsData(
         icons={item: base64.b64encode(data).decode("ascii") for item, data in found.items()},
         missing=[item for item in params.item_ids if item not in found],
+    )
+
+
+def _template(project: Project, params: TemplateParams) -> TemplateData:
+    templates = project.templates
+    found = templates.by_type.get(params.recipe_type)
+    data = project.icons.texture(found.background.texture) if found else None
+    return TemplateData(
+        template=found,
+        texture=base64.b64encode(data).decode("ascii") if data else None,
+        problems=templates.problems,
     )
 
 
@@ -142,6 +154,7 @@ READ_REQUESTS: dict[str, ReadHandler] = {
     TAGS_SHOW: (TagShowParams, _show_tag),
     CHECK_RUN: (CheckParams, check_handlers.run_check),
     ICONS_GET: (IconsParams, _icons),
+    TEMPLATES_GET: (TemplateParams, _template),
     ASSETS_STATUS: (AssetsParams, asset_handlers.status),
     INFO_GET: (InfoParams, server_handlers.info),
     DATAPACKS_LIST: (DatapacksParams, server_handlers.datapacks),

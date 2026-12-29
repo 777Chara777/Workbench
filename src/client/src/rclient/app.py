@@ -22,6 +22,7 @@ from rclient.history import History, Page
 from rclient.icons import IconStore
 from rclient.inspector import sheets
 from rclient.inspector_view import Panel
+from rclient.machine_view import Machines
 from rclient.session import Session, SessionError
 from rclient.tag_view import TagEditor
 from rclient.textures_view import Textures
@@ -52,7 +53,9 @@ class App:
         self.history = History()
         self.rows: list[int | str] = []  # the clickable cells of the list
         self.icons = IconStore(session)
-        self.panel = Panel("page-body", self.visit, self.icons)
+        machines = Machines(session, self.icons, self.visit)
+        self.machines = machines
+        self.panel = Panel("page-body", self.visit, self.icons, machines)
         self.editor = Editor(session, self.written)
         self.tags = TagEditor(session, self.written)
         self.textures = Textures(
@@ -225,6 +228,7 @@ class App:
         self._clear()
         dpg.delete_item("page-body", children_only=True)
         self.icons.clear()
+        self.machines.clear()
         self.refresh()
         self.show_page()
 
@@ -373,6 +377,7 @@ class App:
     def _close_details(self) -> None:
         self.history.clear()
         self.icons.clear()
+        self.machines.clear()
         self.checks.forget()
         self.pack_for = ""
         dpg.delete_item("page-body", children_only=True)

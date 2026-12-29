@@ -113,6 +113,10 @@ class IconIndex:
                 return f"{namespace}:{folder}/{path}"
         return None
 
+    def texture(self, texture_id: str) -> bytes | None:
+        where = self.textures.get(texture_id)
+        return self._read(where) if where else None
+
     def icons(self, item_ids: Iterable[str]) -> dict[str, bytes]:
         """PNG data of the items that have an icon."""
         found: dict[str, bytes] = {}
