@@ -21,6 +21,7 @@ from protocol.changes import (
 )
 from protocol.check import CHECK_RUN, CheckData
 from protocol.envelope import Request
+from protocol.icons import ICONS_GET, IconsData
 from protocol.items import ITEMS_SEARCH, ItemSearchData
 from protocol.modpack import MODPACK_SCAN, ModpackScanData
 from protocol.recipes import (
@@ -155,3 +156,7 @@ class Session:
     def search_tags(self, query: str, folder: str) -> TagListData:
         payload = {"query": query, "kind": folder, "limit": 500}
         return TagListData.model_validate(self._ask(TAGS_LIST, payload, None))
+
+    def icons(self, item_ids: list[str]) -> IconsData:
+        payload = {"item_ids": item_ids}
+        return IconsData.model_validate(self._ask(ICONS_GET, payload, None))

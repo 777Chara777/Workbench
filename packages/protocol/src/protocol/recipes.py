@@ -32,6 +32,7 @@ class RecipeSummary(BaseModel):
     change: RecipeChange
     mod_source: str | None  # the JAR that has the recipe, even when a datapack covers it
     packs: list[str]  # datapacks that define it, in load order
+    result: str | None  # the first item it makes, for the icon
 
 
 class RecipeListData(BaseModel):
@@ -39,6 +40,7 @@ class RecipeListData(BaseModel):
     offset: int
     limit: int
     recipes: list[RecipeSummary]
+    # What can be filtered by, counted over all recipes whatever the filters.
     namespaces: dict[str, int]
     recipe_types: dict[str, int]
 
@@ -72,6 +74,7 @@ class FoundRecipe(BaseModel):
     change: RecipeChange
     mod_source: str | None
     packs: list[str]
+    result: str | None
 
 
 class RecipeFindData(BaseModel):

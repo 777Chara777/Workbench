@@ -19,6 +19,7 @@ from rclient.check_view import CheckPage
 from rclient.editor import default_pack
 from rclient.editor_view import Editor
 from rclient.history import History, Page
+from rclient.icons import IconStore
 from rclient.inspector import sheets
 from rclient.inspector_view import Panel
 from rclient.session import Session, SessionError
@@ -28,6 +29,7 @@ from rclient.transport import TransportError
 _MUTED = (150, 150, 160)
 _ERROR = (235, 110, 100)
 _DONE = (130, 210, 130)
+_LIST_ICON = 24
 _STATUS_COLORS = {"issues": (240, 170, 60), "undescribed": _MUTED, "disabled": _MUTED}
 _FONTS = ("C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 _COLUMNS = ("Recipe", "Type", "Status", "Change", "Source")
@@ -47,7 +49,9 @@ class App:
         self.browser = Browser()
         self.opened = False
         self.history = History()
-        self.panel = Panel("page-body", self.visit)
+        self.rows: list[int | str] = []  # the clickable cells of the list
+        self.icons = IconStore(session)
+        self.panel = Panel("page-body", self.visit, self.icons)
         self.editor = Editor(session, self.written)
         self.tags = TagEditor(session, self.written)
         self.checks = CheckPage(session, self.panel.link, self.written, self.progressed, self.done)
@@ -225,6 +229,7 @@ class App:
 
     def _clear(self) -> None:
         dpg.delete_item("recipes", children_only=True, slot=1)
+        self.rows = []
         dpg.set_value("page", "")
 
     def refresh(self) -> None:
@@ -241,14 +246,23 @@ class App:
         dpg.set_value("page", self.browser.received(data))
         dpg.configure_item("filter-namespace", items=options(data.namespaces))
         dpg.configure_item("filter-recipe_type", items=options(data.recipe_types))
+        self.icons.fetch([r.result for r in data.recipes if r.result])
+        self.rows = []
         for recipe in data.recipes:
             with dpg.table_row(parent="recipes"):
-                dpg.add_selectable(
-                    label=recipe.recipe_id,
-                    span_columns=True,
-                    user_data=recipe,
-                    callback=self.selected,
-                )
+                with dpg.group(horizontal=True):
+                    texture = self.icons.texture(recipe.result) if recipe.result else None
+                    if texture is None:
+                        dpg.add_spacer(width=_LIST_ICON)
+                    else:
+                        dpg.add_image(texture, width=_LIST_ICON, height=_LIST_ICON)
+                    cell = dpg.add_selectable(
+                        label=recipe.recipe_id,
+                        span_columns=True,
+                        user_data=recipe,
+                        callback=self.selected,
+                    )
+                self.rows.append(cell)
                 dpg.add_text(recipe.recipe_type or "-")
                 status = recipe.status
                 if recipe.issue_count:
@@ -259,10 +273,8 @@ class App:
                 dpg.add_text(Path(recipe.source.replace("\\", "/")).name)
 
     def selected(self, sender: int | str, _value: Any, recipe: Any) -> None:
-        for row in dpg.get_item_children("recipes", 1) or []:
-            cell = (dpg.get_item_children(row, 1) or [None])[0]
-            if cell is not None:
-                dpg.set_value(cell, cell == sender)
+        for cell in self.rows:
+            dpg.set_value(cell, cell == sender)
         self.visit(Page("recipe", recipe.recipe_id))
 
     def visit(self, page: Page) -> None:
@@ -344,6 +356,7 @@ class App:
 
     def _close_details(self) -> None:
         self.history.clear()
+        self.icons.clear()
         self.checks.forget()
         self.pack_for = ""
         dpg.delete_item("page-body", children_only=True)

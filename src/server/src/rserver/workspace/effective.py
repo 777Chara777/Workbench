@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from rserver.recipes.datapack_state import is_disabled
+from rserver.recipes.search import unwrap
 from rserver.workspace.project import Project, RecipeFileData
 
 # none: as the mod has it; added: only datapacks define it;
@@ -57,3 +58,17 @@ def effective_recipes(project: Project) -> list[EffectiveRecipe]:
             )
         )
     return found
+
+
+def result_item(data: Any) -> str | None:
+    """The first item a recipe file makes, whatever its type. None when it names none."""
+    if not isinstance(data, dict):
+        return None
+    for inner in unwrap(data):
+        for name in ("result", "results", "output"):
+            value = inner.get(name)
+            for entry in value if isinstance(value, list) else [value]:
+                item = entry.get("item", entry.get("id")) if isinstance(entry, dict) else entry
+                if isinstance(item, str) and ":" in item:
+                    return item
+    return None

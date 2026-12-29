@@ -15,7 +15,7 @@ from rserver.recipes.search import SearchHit, recipe_type, search_recipe, unwrap
 from rserver.sources.assets import ItemCatalog
 from rserver.sources.suggest import suggest_ids
 from rserver.sources.tags import ResolvedTag, canonical_folder
-from rserver.workspace.effective import Change, effective_recipes
+from rserver.workspace.effective import Change, effective_recipes, result_item
 from rserver.workspace.overlay import Disabled, OverlayEntry, ResourceKey
 from rserver.workspace.project import PackSession, Project, read_known_items
 
@@ -34,6 +34,7 @@ class RecipeEntry:
     change: Change = "none"
     mod_source: str | None = None
     packs: tuple[str, ...] = ()
+    result: str | None = None
 
 
 def search_recipes(
@@ -78,6 +79,7 @@ def build_recipe_index(project: Project) -> list[RecipeEntry]:
                 change=recipe.change,
                 mod_source=recipe.mod_source,
                 packs=recipe.packs,
+                result=result_item(recipe.data) or result_item(recipe.mod_data),
             )
         )
     return entries
