@@ -11,9 +11,11 @@ import json
 import os
 import sys
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from protocol.palette import Role, diff_role, paint, role_of
 from protocol.wire import DEFAULT_PORT
 from rserver.api.handler import ServedFolder
 from rserver.api.network import WorkbenchServer
@@ -64,7 +66,16 @@ def _open_project(server: str | Path, **options: Any) -> Project:
 
 
 def _warn(message: str) -> None:
-    print(f"Warning: {message}", file=sys.stderr)
+    print(f"{paint('Warning:', Role.WARNING, sys.stderr)} {message}", file=sys.stderr)
+
+
+def _say(text: str, role: Role) -> None:
+    print(paint(text, role))
+
+
+def _print_diff(lines: Iterable[str], indent: str = "") -> None:
+    for line in lines:
+        _say(f"{indent}{line}", diff_role(line))
 
 
 def _warn_all(messages: list[str] | tuple[str, ...]) -> None:
@@ -105,7 +116,7 @@ def _split_edit(item: str) -> tuple[str, str]:
 def _warn_integrations(project: Project) -> None:
     """Say which description files were skipped, so a broken file is not silently ignored."""
     for problem in project.integration_load.problems:
-        print(f"Warning: {problem}", file=sys.stderr)
+        _warn(problem)
 
 
 def _cmd_integrations(args: argparse.Namespace) -> int:
@@ -155,16 +166,18 @@ def _validate_integrations(files: list[str]) -> int:
             integration = load_integration_file(path)
         except IntegrationError as exc:
             failed += 1
-            print(f"FAILED  {path}")
+            print(f"{paint('FAILED', Role.ERROR)}  {path}")
             for problem in exc.problems:
                 print(f"    {problem}")
             continue
         except (OSError, UnicodeDecodeError) as exc:
             failed += 1
-            print(f"FAILED  {path}\n    {exc}")
+            print(f"{paint('FAILED', Role.ERROR)}  {path}\n    {exc}")
             continue
         types = sorted(integration.recipe_types)
-        print(f"OK      {path}: {integration.id} ({integration.name}), {len(types)} recipe types")
+        ok = paint("OK", Role.CLEAN)
+        described = f"{integration.id} ({integration.name}), {len(types)} recipe types"
+        print(f"{ok}      {path}: {described}")
         for type_id in types:
             existing = builtin.integration_for(type_id)
             note = f"  (replaces the built-in description of {existing.id})" if existing else ""
@@ -178,11 +191,9 @@ def _cmd_tags(args: argparse.Namespace) -> int:
     )
     index = project.tag_index
     for warning in index.warnings[:5]:
-        print(f"Warning: {warning}", file=sys.stderr)
+        _warn(warning)
     if len(index.warnings) > 5:
-        print(
-            f"Warning: ... and {len(index.warnings) - 5} more unreadable tag files", file=sys.stderr
-        )
+        _warn(f"... and {len(index.warnings) - 5} more unreadable tag files")
     if args.tags_command == "list":
         return _tags_list(args, project)
     if args.tags_command == "show":
@@ -201,9 +212,9 @@ def _tags_edit(args: argparse.Namespace, project: Project) -> int:
         _warn(change.pack_format_warning)
     print(f"Tag #{change.tag_id} ({change.folder}), pack {change.pack}")
     if change.added:
-        print(f"  adding: {', '.join(change.added)}")
+        _say(f"  adding: {', '.join(change.added)}", Role.FIXED)
     if change.removed:
-        print(f"  removing: {', '.join(change.removed)}")
+        _say(f"  removing: {', '.join(change.removed)}", Role.ERROR)
     if change.already_present:
         print(f"  already in the tag: {', '.join(change.already_present)}")
     if change.not_found:
@@ -227,14 +238,14 @@ def _tags_edit(args: argparse.Namespace, project: Project) -> int:
     if change.unchanged:
         print("Nothing to change.")
         return 0
-    print("\n".join(change.diff))
+    _print_diff(change.diff)
     if args.dry_run:
-        print("Dry run: nothing was written.")
+        _say("Dry run: nothing was written.", Role.MUTED)
         return 0
     for file in change.written:
-        print(f"  wrote {file}")
+        _say(f"  wrote {file}", Role.FIXED)
     for file in change.deleted:
-        print(f"  deleted {file}")
+        _say(f"  deleted {file}", Role.FIXED)
     _reload_or_hint(args, project.root)
     return 0
 
@@ -252,6 +263,7 @@ def _tags_list(args: argparse.Namespace, project: Project) -> int:
         problems = (
             f"  ({tag.problems} problem{'s' if tag.problems != 1 else ''})" if tag.problems else ""
         )
+        problems = paint(problems, Role.ERROR) if problems else ""
         print(f"{tag.tag_id:<48} {tag.files} file(s)  {tag.values} values{problems}")
     suffix = f" (showing {len(shown)})" if len(shown) < len(summaries) else ""
     print(f"Tags found: {len(summaries)}{suffix}")
@@ -282,12 +294,13 @@ def _tags_show(args: argparse.Namespace, project: Project) -> int:
         print(f"Dropped by a later replace: {', '.join(tag.discarded)}")
     if tag.references:
         print("Includes tags: " + ", ".join(f"#{reference}" for reference in tag.references))
+    problem = paint("Problem:", Role.ERROR)
     for reference in tag.missing:
-        print(f"Problem: the required tag #{reference} is not defined by any scanned source")
+        print(f"{problem} the required tag #{reference} is not defined by any scanned source")
     for reference in tag.cycles:
-        print(f"Problem: #{reference} leads back to this tag")
+        print(f"{problem} #{reference} leads back to this tag")
     for reference in tag.broken:
-        print(f"Problem: the required tag #{reference} cannot load, it has a problem of its own")
+        print(f"{problem} the required tag #{reference} cannot load, it has a problem of its own")
     members = sorted(tag.values.items())
     shown = members if args.limit <= 0 else members[: args.limit]
     print(f"\nValues ({len(members)}):")
@@ -403,7 +416,7 @@ def _cmd_datapacks(args: argparse.Namespace) -> int:
                 kind = kind_by_file.get((pack.name, recipe.archive_path))
                 print(f"      {recipe.recipe_id}" + (f"  [{kind}]" if kind else ""))
     for recipe_id, names in find_conflicts(items).items():
-        print(f"Conflict: {recipe_id} is in {', '.join(names)}")
+        print(f"{paint('Conflict:', Role.WARNING)} {recipe_id} is in {', '.join(names)}")
     for warning in found.warnings:
         _warn(f"{warning.path}: {warning.message}")
     return 0
@@ -416,7 +429,7 @@ def _cmd_list(args: argparse.Namespace) -> int:
     counts = Counter(label for label, _ in listing.rows)
     print(f"Datapack {args.pack}: {counts['disabled']} disabled, {counts['custom']} custom")
     for label, recipe_id in listing.rows:
-        print(f"  {label:8}  {recipe_id}")
+        print(f"  {paint(f'{label:8}', role_of(label))}  {recipe_id}")
     return 0
 
 
@@ -433,7 +446,9 @@ def _cmd_find(args: argparse.Namespace) -> int:
     )
     shown = hits if args.limit <= 0 else hits[: args.limit]
     for hit in shown:
-        print(f"{hit.recipe_id}  [{hit.recipe_type or '?'}]  {hit.source}")
+        role = Role.OVERRIDDEN if hit.source.startswith("pack ") else Role.MUTED
+        source = paint(hit.source, role)
+        print(f"{hit.recipe_id}  [{hit.recipe_type or '?'}]  {source}")
         for mention in hit.mentions[:3]:
             print(f"    {mention.role:6}  {mention.path} = {mention.value}")
         if len(hit.mentions) > 3:
@@ -494,7 +509,7 @@ def _print_unknown_ids(report: CheckReport, catalog: ItemCatalog, top: int) -> N
             f" and {len(recipes) - 3} more" if len(recipes) > 3 else ""
         )
         noun = "recipe" if len(recipes) == 1 else "recipes"
-        print(f"  {item_id}  ({len(recipes)} {noun}: {shown})")
+        print(f"  {paint(item_id, Role.ERROR)}  ({len(recipes)} {noun}: {shown})")
         hints = suggest_items(catalog, item_id)
         if hints:
             print(f"      did you mean {', '.join(hint.describe() for hint in hints)}?")
@@ -513,7 +528,8 @@ def _print_bad_tags(project: Project, report: CheckReport, top: int) -> None:
         )
         noun = "recipe" if len(recipes) == 1 else "recipes"
         kind = "" if tag.folder == "items" else f" [{tag.folder}]"
-        print(f"  #{tag.tag_id}{kind}: {tag.reason}  ({len(recipes)} {noun}: {shown})")
+        name = paint(f"#{tag.tag_id}", Role.ERROR)
+        print(f"  {name}{kind}: {tag.reason}  ({len(recipes)} {noun}: {shown})")
         if not project.tag_index.has(tag.folder, tag.tag_id):
             hints = similar_tags(project, tag.tag_id, folder=tag.folder)
             if hints:
@@ -529,7 +545,7 @@ def _print_absent(report: CheckReport) -> None:
         shown = ", ".join(ids[:3]) + (f" and {len(ids) - 3} more" if len(ids) > 3 else "")
         sources = ", ".join(sorted({source for _, source in recipes}))
         noun = "recipe" if len(ids) == 1 else "recipes"
-        print(f"  {namespace}: {len(ids)} {noun} from {sources}")
+        print(f"  {paint(namespace, Role.WARNING)}: {len(ids)} {noun} from {sources}")
         print(f"      {shown}")
 
 
@@ -555,14 +571,17 @@ def _cmd_check(args: argparse.Namespace) -> int:
             f"({len(catalog.items)} items)."
         )
     for type_id, stats in sorted(report.described.items()):
-        print(f"{type_id}: {stats.total} recipes, {stats.clean} without problems")
+        role = Role.CLEAN if stats.clean == stats.total else Role.WARNING
+        clean = paint(f"{stats.clean} without problems", role)
+        print(f"{type_id}: {stats.total} recipes, {clean}")
         ranked = sorted(stats.groups.items(), key=lambda item: -item[1].count)
         for (kind, path, message), group in ranked:
             examples = ", ".join(
                 f"{recipe_id}" + (f" ({detail})" if detail else "")
                 for recipe_id, detail in group.examples
             )
-            print(f"    {kind:10} {path}: {message}  x{group.count}  e.g. {examples}")
+            label = paint(f"{kind:10}", role_of(kind))
+            print(f"    {label} {path}: {message}  x{group.count}  e.g. {examples}")
     if not report.described:
         print("No recipes of the described types were found.")
     if report.undescribed and not args.recipe_type:
@@ -604,27 +623,28 @@ def _fix_item_ids(
         return
     for fix in plan.fixes:
         label = "" if fix.safe else ", unsafe"
-        print(f"  {fix.item_id} -> {fix.replacement}  ({fix.reason}{label})")
+        replacement = paint(fix.replacement, Role.FIXED if fix.safe else Role.WARNING)
+        print(f"  {fix.item_id} -> {replacement}  ({fix.reason}{label})")
     for skipped in plan.not_fixed:
-        print(f"  not fixed: {skipped.item_id}: {skipped.reason}")
+        print(f"  {paint('not fixed:', Role.WARNING)} {skipped.item_id}: {skipped.reason}")
     if not plan.fixes:
         return
 
     print()
     for item in outcome.items:
         if isinstance(item, SkippedRecipe):
-            print(f"  skipped {item.recipe_id}: {item.reason}")
+            print(f"  {paint('skipped', Role.WARNING)} {item.recipe_id}: {item.reason}")
         elif isinstance(item, FixedRecipe):
             print(f"  {item.recipe_id}  [{item.source} -> {item.target}]")
             for path, old, new in item.changes:
                 print(f"      {path}: {old} -> {new}")
             if item.diff:
-                print("\n".join(f"      {line}" for line in item.diff))
+                _print_diff(item.diff, "      ")
     if outcome.dry_run:
-        print("Dry run: nothing was written.")
+        _say("Dry run: nothing was written.", Role.MUTED)
         return
     for file in outcome.written:
-        print(f"  wrote {file}")
+        _say(f"  wrote {file}", Role.FIXED)
     if outcome.written:
         _reload_or_hint(args, project.root)
 
@@ -641,10 +661,11 @@ def _cmd_disable(args: argparse.Namespace) -> int:
     if result.pack_format_warning:
         _warn(result.pack_format_warning)
     for recipe_id in result.already_disabled:
-        print(f"Skip: {recipe_id} is already disabled in {args.pack}")
+        _say(f"Skip: {recipe_id} is already disabled in {args.pack}", Role.DISABLED)
     for recipe_id in result.kept_custom:
+        skip = paint("Skip:", Role.WARNING, sys.stderr)
         print(
-            f"Skip: {recipe_id} has a custom recipe in {args.pack} "
+            f"{skip} {recipe_id} has a custom recipe in {args.pack} "
             "(use --force to replace it with a disabled one)",
             file=sys.stderr,
         )
@@ -655,7 +676,7 @@ def _cmd_disable(args: argparse.Namespace) -> int:
         return 0
     print(f"Loader: {result.loader}, Minecraft: {result.profile.name}")
     for file in result.written:
-        print(f"  wrote {file}")
+        _say(f"  wrote {file}", Role.FIXED)
     _reload_or_hint(args, project.root)
     return 0
 
@@ -667,12 +688,13 @@ def _cmd_restore(args: argparse.Namespace) -> int:
     if result.pack_format_warning:
         _warn(result.pack_format_warning)
     for recipe_id in result.not_in_pack:
-        print(f"Skip: {recipe_id} is not in {args.pack}", file=sys.stderr)
+        skip = paint("Skip:", Role.WARNING, sys.stderr)
+        print(f"{skip} {recipe_id} is not in {args.pack}", file=sys.stderr)
     if not result.changed:
         print("Nothing to change.")
         return 0
     for file in result.deleted:
-        print(f"  deleted {file}")
+        _say(f"  deleted {file}", Role.FIXED)
     _reload_or_hint(args, project.root)
     return 0
 
@@ -695,7 +717,7 @@ def _cmd_edit(args: argparse.Namespace) -> int:
     if result.pack_format_warning:
         _warn(result.pack_format_warning)
     if result.jar_warning:
-        print(f"Warning: {result.jar_warning}")
+        print(f"{paint('Warning:', Role.WARNING)} {result.jar_warning}")
     for note in result.notes:
         print(f"Note: {note}")
     for item_warning in result.item_warnings:
@@ -706,17 +728,17 @@ def _cmd_edit(args: argparse.Namespace) -> int:
     if result.unchanged:
         print("No changes: the values are already the same.")
         return 0
-    print("\n".join(result.diff))
+    _print_diff(result.diff)
     if result.other_packs:
         _warn(
             f"{args.recipe_id} is also defined in {', '.join(result.other_packs)}. "
             "Which pack wins depends on the pack order in the world."
         )
     if args.dry_run:
-        print("Dry run: nothing was written.")
+        _say("Dry run: nothing was written.", Role.MUTED)
         return 0
     for file in result.written:
-        print(f"  wrote {file}")
+        _say(f"  wrote {file}", Role.FIXED)
     _reload_or_hint(args, project.root)
     return 0
 
@@ -980,7 +1002,7 @@ def main() -> int:
     try:
         return handler(args)
     except (CliError, ProjectError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(f"{paint('Error:', Role.ERROR, sys.stderr)} {exc}", file=sys.stderr)
         return 2
 
 

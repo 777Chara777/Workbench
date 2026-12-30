@@ -10,14 +10,14 @@ from typing import Any
 
 import dearpygui.dearpygui as dpg
 
-from rclient import suggest_view
+from rclient import suggest_view, theme
 from rclient.dialogs import confirm, outcome
 from rclient.editor import DEFAULT_PACK, about_tag
 from rclient.session import Session, SessionError
 from rclient.transport import TransportError
 
-_MUTED = (150, 150, 160)
-_ERROR = (235, 110, 100)
+_MUTED = theme.MUTED
+_ERROR = theme.ERROR
 _PAGE = "page-body"
 _FAILURES = (SessionError, TransportError)
 

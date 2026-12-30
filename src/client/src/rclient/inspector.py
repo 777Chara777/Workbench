@@ -19,7 +19,7 @@ class Slot:
     text: str
     links: tuple[Page, ...] = ()  # where a click on the text leads; several for alternatives
     count: int | None = None
-    path: str = ""
+    path: str = ""  # the field of the recipe
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +55,7 @@ class VersionSheet:
     issues: list[str]
     parts: list[PartSheet]
     raw: str
+    disabled: bool = False
 
 
 def _dump(value: Any) -> str:
@@ -209,6 +210,7 @@ def sheets(versions: list[RecipeVersion]) -> list[VersionSheet]:
                 _issues(version),
                 [_part(part) for part in version.parts],
                 json.dumps(version.raw, indent=2, ensure_ascii=False),
+                version.disabled,
             )
         )
     return found

@@ -3,6 +3,7 @@ import os
 import sys
 
 from protocol.envelope import Request
+from protocol.palette import Role, paint
 from protocol.wire import DEFAULT_PORT, Progress
 from rclient.launch import run_gui
 from rclient.transport import NetworkTransport, TransportError
@@ -22,7 +23,10 @@ def _smoke_test(address: str, token: str | None) -> int:
                 response = transport.send(Request(type=kind, payload=payload), _show_progress)
                 print()
                 if response.error is not None:
-                    print(f"Error: {response.error.message}", file=sys.stderr)
+                    print(
+                        f"{paint('Error:', Role.ERROR, sys.stderr)} {response.error.message}",
+                        file=sys.stderr,
+                    )
                     return 2
                 data = response.payload
                 if kind == "modpack.scan":
@@ -31,7 +35,7 @@ def _smoke_test(address: str, token: str | None) -> int:
                     print(f"Recipe types: {len(data['types'])}")
                     print(f"Unusable tags: {len(data['unusable_tags'])}")
     except (TransportError, ValueError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(f"{paint('Error:', Role.ERROR, sys.stderr)} {exc}", file=sys.stderr)
         return 2
     return 0
 
@@ -51,7 +55,7 @@ def main():
         try:
             run_gui(args.folder, args.connect, args.token)
         except (TransportError, ValueError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
+            print(f"{paint('Error:', Role.ERROR, sys.stderr)} {exc}", file=sys.stderr)
             return 2
     else:
         print("Клиентский CLI запущен. Используйте --gui для запуска интерфейса.")

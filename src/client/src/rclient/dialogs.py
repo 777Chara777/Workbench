@@ -10,10 +10,8 @@ from collections.abc import Callable
 import dearpygui.dearpygui as dpg
 
 from protocol.changes import ChangeData
-
-_MUTED = (150, 150, 160)
-_ERROR = (235, 110, 100)
-_ADDED = (130, 210, 130)
+from protocol.palette import diff_role
+from rclient import theme
 
 
 def outcome(done: str, data: ChangeData) -> str:
@@ -26,8 +24,7 @@ def outcome(done: str, data: ChangeData) -> str:
 
 def draw_diff(parent: int | str, diff: list[str]) -> None:
     for line in diff:
-        color = _ADDED if line.startswith("+") else _ERROR if line.startswith("-") else _MUTED
-        dpg.add_text(line, parent=parent, color=color)
+        dpg.add_text(line, parent=parent, color=theme.color(diff_role(line)))
 
 
 def confirm(

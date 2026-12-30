@@ -12,13 +12,14 @@ import dearpygui.dearpygui as dpg
 
 from protocol.recipes import FoundRecipe, RecipeFindData
 from protocol.tags import TagShowData
+from rclient import theme
 from rclient.history import Page
 from rclient.icons import ICON_SIZE, IconStore
 from rclient.inspector import Cell, PartSheet, Slot, VersionSheet, item_ids, stack_text
 from rclient.machine_view import Machines
 
-_MUTED = (150, 150, 160)
-_PROBLEM = (240, 170, 60)
+_MUTED = theme.MUTED
+_PROBLEM = theme.WARNING
 _HEADING = (130, 180, 240)
 _LINK = (110, 185, 255)
 _DEFAULT = (-255, 0, 0, 255)  # what dearpygui takes for "the theme's color"
@@ -163,7 +164,13 @@ class Panel:
         self.icons.fetch(item_ids(versions))
         for version in versions:
             dpg.add_separator(parent=self.parent)
-            self._text(self.parent, version.heading, _MUTED)
+            # A pack in effect stands in front of the mod; an unused version is just grey.
+            role = theme.MUTED if not version.effective else theme.CLEAN
+            if version.effective and version.heading.startswith("pack "):
+                role = theme.OVERRIDDEN
+            if version.disabled:
+                role = theme.DISABLED
+            self._text(self.parent, version.heading, role)
             # Overridden versions start closed, so the one in effect stays in view.
             holder: int | str = self.parent
             if not version.effective:

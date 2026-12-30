@@ -9,12 +9,13 @@ from collections.abc import Callable
 
 import dearpygui.dearpygui as dpg
 
+from rclient import theme
 from rclient.session import Session, SessionError
 from rclient.suggest import advise
 from rclient.transport import TransportError
 
-_MUTED = (150, 150, 160)
-_COLORS = {True: (130, 210, 130), False: (240, 170, 60), None: _MUTED}
+_MUTED = theme.MUTED
+_COLORS = {True: theme.CLEAN, False: theme.WARNING, None: _MUTED}
 
 
 def show(

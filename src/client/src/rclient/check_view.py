@@ -11,6 +11,7 @@ from typing import Any
 import dearpygui.dearpygui as dpg
 
 from protocol.check import CheckData
+from rclient import theme
 from rclient.diagnostics import about_fix, summary
 from rclient.dialogs import confirm, outcome
 from rclient.editor import DEFAULT_PACK
@@ -18,9 +19,9 @@ from rclient.history import Page
 from rclient.session import Session, SessionError
 from rclient.transport import OnProgress, TransportError
 
-_MUTED = (150, 150, 160)
-_PROBLEM = (240, 170, 60)
-_ERROR = (235, 110, 100)
+_MUTED = theme.MUTED
+_PROBLEM = theme.WARNING
+_ERROR = theme.ERROR
 _PAGE = "page-body"
 _FAILURES = (SessionError, TransportError)
 _LIMIT = 100
@@ -89,6 +90,7 @@ class CheckPage:
         node = self._section("Unknown items", len(report.unknown_items))
         for item in report.unknown_items[:_LIMIT]:
             self.link(node, item.item_id, Page("item", item.item_id))
+            self._text(node, "    no mod has this item", theme.ERROR)
             if item.hints:
                 self._text(node, f"    did you mean {', '.join(item.hints)}?")
 
@@ -97,7 +99,7 @@ class CheckPage:
         for tag in report.unusable_tags[:_LIMIT]:
             self.link(node, f"#{tag.tag_id}", Page("tag", tag.tag_id, tag.kind))
             hints = f", did you mean {', '.join(tag.hints)}?" if tag.hints else ""
-            self._text(node, f"    {tag.reason}{hints}", _PROBLEM)
+            self._text(node, f"    {tag.reason}{hints}", theme.ERROR)
             recipes = dpg.add_tree_node(label=f"Recipes ({len(tag.recipes)})", parent=node)
             self._recipes(recipes, tag.recipes)
 
@@ -115,7 +117,7 @@ class CheckPage:
             child = dpg.add_tree_node(label=title, parent=node)
             for problem in checked.problems:
                 text = f"{problem.path}: {problem.message}  x{problem.count}"
-                self._text(child, text, _PROBLEM)
+                self._text(child, text, theme.status_color(problem.kind))
                 self._recipes(child, [example.recipe_id for example in problem.examples])
         other = self._section("Types without a description", len(report.undescribed), open_=False)
         for recipe_type, count in report.undescribed.items():
