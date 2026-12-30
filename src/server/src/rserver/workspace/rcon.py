@@ -17,6 +17,8 @@ PASSWORD_ENV = "WORKBENCH_RCON_PASSWORD"
 _AUTH = 3
 _COMMAND = 2  # also the type of the server's answer to an auth packet
 _MAX_PACKET = 1 << 16
+# A large modpack answers only when its main thread is free, which a reload can delay for long.
+REPLY_TIMEOUT = 120.0
 
 
 class RconError(Exception):
@@ -64,11 +66,19 @@ def _parse_port(text: str | None) -> int:
 
 
 class RconClient:
-    def __init__(self, host: str, port: int, password: str, timeout: float = 5.0) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        password: str,
+        timeout: float = 5.0,  # to connect
+        reply_timeout: float = REPLY_TIMEOUT,
+    ) -> None:
         self._host = host
         self._port = port
         self._password = password
         self._timeout = timeout
+        self._reply_timeout = reply_timeout
         self._socket: socket.socket | None = None
         self._next_id = 1
 
@@ -92,6 +102,7 @@ class RconClient:
                 f"Cannot connect to {self._host}:{self._port} ({exc}). "
                 "Is the server running with RCON enabled?"
             ) from exc
+        self._socket.settimeout(self._reply_timeout)
         request_id = self._send(_AUTH, self._password)
         while True:
             reply_id, kind, _ = self._receive()
@@ -138,6 +149,11 @@ class RconClient:
         while remaining:
             try:
                 chunk = connection.recv(remaining)
+            except TimeoutError as exc:
+                raise RconError(
+                    f"No answer within {self._reply_timeout:g} s. A command already sent "
+                    "may still be carried out."
+                ) from exc
             except OSError as exc:
                 raise RconError(f"No answer from the server: {exc}") from exc
             if not chunk:
