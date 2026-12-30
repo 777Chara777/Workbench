@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "name": "Furnace",
+  "recipe_types": [
+    "minecraft:smelting"
+  ],
+  "background": {
+    "texture": "minecraft:gui/container/furnace",
+    "u": 0,
+    "v": 0,
+    "width": 176,
+    "height": 83
+  },
+  "inputs": [
+    {
+      "x": 56,
+      "y": 17
+    }
+  ],
+  "outputs": [
+    {
+      "x": 116,
+      "y": 35
+    }
+  ],
+  "progress": {
+    "u": 176,
+    "v": 14,
+    "width": 24,
+    "height": 17,
+    "x": 79,
+    "y": 34
+  }
+}

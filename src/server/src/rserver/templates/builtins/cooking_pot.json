@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "name": "Cooking pot",
+  "recipe_types": [
+    "farmersdelight:cooking"
+  ],
+  "background": {
+    "texture": "farmersdelight:gui/cooking_pot",
+    "u": 0,
+    "v": 0,
+    "width": 176,
+    "height": 80
+  },
+  "inputs": {
+    "x": 30,
+    "y": 17,
+    "columns": 3,
+    "rows": 2
+  },
+  "outputs": [
+    {
+      "x": 124,
+      "y": 55
+    }
+  ],
+  "fields": {
+    "container": {
+      "x": 92,
+      "y": 55
+    }
+  },
+  "progress": {
+    "u": 176,
+    "v": 15,
+    "width": 24,
+    "height": 17,
+    "x": 89,
+    "y": 25
+  }
+}

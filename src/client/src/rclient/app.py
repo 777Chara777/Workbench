@@ -22,6 +22,7 @@ from rclient.history import History, Page
 from rclient.icons import IconStore
 from rclient.inspector import sheets
 from rclient.inspector_view import Panel
+from rclient.machine_view import Machines
 from rclient.session import Session, SessionError
 from rclient.tag_view import TagEditor
 from rclient.textures_view import Textures
@@ -52,7 +53,9 @@ class App:
         self.history = History()
         self.rows: list[int | str] = []  # the clickable cells of the list
         self.icons = IconStore(session)
-        self.panel = Panel("page-body", self.visit, self.icons)
+        machines = Machines(session, self.icons, self.visit)
+        self.machines = machines
+        self.panel = Panel("page-body", self.visit, self.icons, machines)
         self.editor = Editor(session, self.written)
         self.tags = TagEditor(session, self.written)
         self.textures = Textures(
@@ -225,6 +228,7 @@ class App:
         self._clear()
         dpg.delete_item("page-body", children_only=True)
         self.icons.clear()
+        self.machines.clear()
         self.refresh()
         self.show_page()
 
@@ -265,16 +269,13 @@ class App:
         dpg.set_value("page", self.browser.received(data))
         dpg.configure_item("filter-namespace", items=options(data.namespaces))
         dpg.configure_item("filter-recipe_type", items=options(data.recipe_types))
-        self.icons.fetch([r.result for r in data.recipes if r.result])
         self.rows = []
         for recipe in data.recipes:
             with dpg.table_row(parent="recipes"):
                 with dpg.group(horizontal=True):
-                    texture = self.icons.texture(recipe.result) if recipe.result else None
-                    if texture is None:
-                        dpg.add_spacer(width=_LIST_ICON)
-                    else:
-                        dpg.add_image(texture, width=_LIST_ICON, height=_LIST_ICON)
+                    holder = dpg.top_container_stack()
+                    assert holder is not None
+                    self.icons.image(recipe.result, holder, _LIST_ICON)
                     cell = dpg.add_selectable(
                         label=recipe.recipe_id,
                         span_columns=True,
@@ -376,6 +377,7 @@ class App:
     def _close_details(self) -> None:
         self.history.clear()
         self.icons.clear()
+        self.machines.clear()
         self.checks.forget()
         self.pack_for = ""
         dpg.delete_item("page-body", children_only=True)
@@ -393,6 +395,7 @@ class App:
         dpg.setup_dearpygui()
         dpg.show_viewport()
         dpg.set_primary_window("main", True)
+        self.icons.start()
         # After the first frame, so the window is visible while the folder is read.
         if self.remote or self.folder:
             dpg.set_frame_callback(2, self.open)

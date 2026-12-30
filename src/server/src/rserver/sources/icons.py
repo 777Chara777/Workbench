@@ -10,7 +10,8 @@ from __future__ import annotations
 import json
 import re
 import zipfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ class IconIndex:
         self.root = Path(scan.modpack_path)
         self.models: dict[str, tuple[str, str]] = {}  # "mod:item/x" -> (jar, file)
         self.textures: dict[str, tuple[str, str]] = {}
+        self._open: tuple[ExitStack, dict[str, zipfile.ZipFile]] | None = None
         jars = [mod.jar_path for mod in scan.mods]
         if client_jar:
             jars.append(client_jar)  # last, so a mod can replace a texture of the game
@@ -51,12 +53,24 @@ class IconIndex:
     def _read(self, where: tuple[str, str]) -> bytes | None:
         jar_path, name = where
         try:
-            with open_jar(self.root, jar_path) as archive:
+            with self._archive(jar_path) as archive:
                 if archive.getinfo(name).file_size > _SIZE_LIMIT:
                     return None
                 return archive.read(name)
         except (OSError, KeyError, RuntimeError, zipfile.BadZipFile):
             return None
+
+    @contextmanager
+    def _archive(self, jar_path: str) -> Iterator[zipfile.ZipFile]:
+        """A JAR, kept open while a batch of icons is read: opening one costs far more."""
+        if self._open is None:
+            with open_jar(self.root, jar_path) as archive:
+                yield archive
+            return
+        stack, archives = self._open
+        if jar_path not in archives:
+            archives[jar_path] = stack.enter_context(open_jar(self.root, jar_path))
+        yield archives[jar_path]
 
     def _model_textures(self, model_id: str) -> dict[str, str]:
         """The texture variables of a model, with those of its parents."""
@@ -99,14 +113,23 @@ class IconIndex:
                 return f"{namespace}:{folder}/{path}"
         return None
 
+    def texture(self, texture_id: str) -> bytes | None:
+        where = self.textures.get(texture_id)
+        return self._read(where) if where else None
+
     def icons(self, item_ids: Iterable[str]) -> dict[str, bytes]:
         """PNG data of the items that have an icon."""
         found: dict[str, bytes] = {}
-        for item_id in item_ids:
-            texture = self.texture_of(item_id)
-            data = self._read(self.textures[texture]) if texture else None
-            if data is not None:
-                found[item_id] = data
+        with ExitStack() as stack:
+            self._open = (stack, {})
+            try:
+                for item_id in item_ids:
+                    texture = self.texture_of(item_id)
+                    data = self._read(self.textures[texture]) if texture else None
+                    if data is not None:
+                        found[item_id] = data
+            finally:
+                self._open = None
         return found
 
 

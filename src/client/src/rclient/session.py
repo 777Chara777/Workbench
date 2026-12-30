@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from protocol.assets import ASSETS_DOWNLOAD, ASSETS_STATUS, ASSETS_USE, AssetsData
@@ -34,6 +35,7 @@ from protocol.recipes import (
     RecipeShowData,
 )
 from protocol.tags import TAGS_LIST, TAGS_SHOW, TagListData, TagShowData
+from protocol.templates import TEMPLATES_GET, TemplateData
 from rclient.transport import OnProgress, Transport
 
 
@@ -44,11 +46,13 @@ class SessionError(Exception):
 class Session:
     def __init__(self, transport: Transport) -> None:
         self._transport = transport
+        self._lock = threading.Lock()  # icons are asked for from a second thread
 
     def _ask(
         self, kind: str, payload: dict[str, Any], on_progress: OnProgress | None
     ) -> dict[str, Any]:
-        response = self._transport.send(Request(type=kind, payload=payload), on_progress)
+        with self._lock:
+            response = self._transport.send(Request(type=kind, payload=payload), on_progress)
         if response.error is not None:
             raise SessionError(response.error.message)
         return response.payload
@@ -170,3 +174,7 @@ class Session:
 
     def download_client(self, on_progress: OnProgress | None = None) -> AssetsData:
         return AssetsData.model_validate(self._ask(ASSETS_DOWNLOAD, {}, on_progress))
+
+    def template(self, recipe_type: str) -> TemplateData:
+        payload = {"recipe_type": recipe_type}
+        return TemplateData.model_validate(self._ask(TEMPLATES_GET, payload, None))
