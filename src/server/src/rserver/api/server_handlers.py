@@ -42,7 +42,7 @@ def _folders(project: Project) -> list[FolderData]:
 
 def info(project: Project, params: InfoParams) -> InfoData:
     vanilla = project.vanilla
-    mods = [mod for mod in project.scan.mods if mod.loader != "vanilla"]
+    mods = [mod for mod in project.scan.mods if mod.loader not in ("vanilla", "platform")]
     loaders = Counter(mod.loader for mod in mods if mod.loader != "unknown")
     integrations = project.registry.integrations
     listed, wildcards = read_known_items(project.known_items_file)

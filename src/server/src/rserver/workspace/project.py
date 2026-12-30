@@ -23,7 +23,12 @@ from rserver.sources.assets import DEFAULT_LANG, ItemCatalog, ItemEntry, jar_ite
 from rserver.sources.client_jar import ClientJar, find_client_jar
 from rserver.sources.datapack import DatapackInfo, DatapackScanResult, scan_datapacks
 from rserver.sources.icons import IconIndex
-from rserver.sources.modpack import ModpackScanError, ModpackScanResult, scan_modpack
+from rserver.sources.modpack import (
+    ModpackScanError,
+    ModpackScanResult,
+    scan_loader_jar,
+    scan_modpack,
+)
 from rserver.sources.tags import TagIndex, scan_tags
 from rserver.sources.vanilla import VanillaJar, find_vanilla, vanilla_item_ids
 from rserver.templates.loader import Templates, load_templates
@@ -109,9 +114,10 @@ class Project:
             scanned = scan_modpack(self.root)
         except ModpackScanError as exc:
             raise ProjectError(str(exc)) from exc
-        if self.vanilla is None:
-            return scanned
-        return dataclasses.replace(scanned, mods=(self.vanilla.mod, *scanned.mods))
+        first = [self.vanilla.mod] if self.vanilla else []
+        if loader := scan_loader_jar(self.root):
+            first.append(loader)
+        return dataclasses.replace(scanned, mods=(*first, *scanned.mods))
 
     @cached_property
     def datapacks(self) -> DatapackScanResult:

@@ -22,6 +22,7 @@ ROLES_BY_KIND: dict[str, tuple[str, ...]] = {
     "number": ("parameter",),
     "boolean": ("parameter",),
     "string": ("parameter",),
+    "object": ("parameter",),  # a JSON object that is not looked into
     "enum": ("parameter",),
     "pattern": ("layout",),  # rows of symbols, as in "pattern"
     "steps": ("steps",),  # nested recipes, as in "sequence"

@@ -35,6 +35,7 @@ class Issue:
     path: str  # e.g. "results.1.chance"
     message: str
     detail: str = ""  # the offending value, for examples
+    folder: str = ""  # of a bad tag: "items" or "fluids"
 
 
 def is_condition_key(key: str) -> bool:
@@ -98,6 +99,9 @@ def _check_value(
         case "boolean":
             if not isinstance(value, bool):
                 issues.append(Issue("invalid", path, "must be true or false", repr(value)))
+        case "object":
+            if not isinstance(value, dict):
+                issues.append(Issue("invalid", path, "must be an object", repr(value)))
         case "string":
             if not isinstance(value, str):
                 issues.append(Issue("invalid", path, "must be a string", repr(value)))
@@ -163,8 +167,22 @@ def _check_stack(
         return
     id_keys = [key for key in ID_KEYS if key in entry]
     loader_type = entry.get("type")
-    if not id_keys and isinstance(loader_type, str) and loader_type.startswith("neoforge:"):
-        return  # a NeoForge compound or other custom ingredient: left as it is
+    custom = isinstance(loader_type, str) and (
+        loader_type.startswith("neoforge:") or loader_type == "farmersdelight:item_ability"
+    )
+    if custom and not id_keys:
+        if spec.role != "input":
+            issues.append(Issue("invalid", path, "a custom ingredient is only valid as an input"))
+        return  # left as it is
+    # Farmer's Delight on 1.21 wraps the stack of a result: {"item": {"id": ...}, "chance": 0.5}
+    if spec.role == "output" and "id" in spec.accepts and isinstance(entry.get("item"), dict):
+        _check_stack(spec, entry["item"], f"{path}.item", issues, catalog, tags)
+        for key, value in entry.items():
+            if key == "chance":
+                _check_chance(spec, value, f"{path}.{key}", issues)
+            elif key != "item":
+                issues.append(Issue("undeclared", f"{path}.{key}", "field is not described"))
+        return
     if len(id_keys) != 1:
         issues.append(
             Issue("invalid", path, "needs exactly one of item, tag, fluid, fluidTag", str(id_keys))
@@ -197,6 +215,9 @@ def _check_stack(
                 )
             )
         folder = TAG_KEYS.get(id_key)
+        # NeoForge names a fluid tag "tag" too; an amount tells it from an item tag.
+        if id_key == "tag" and ("amount" in entry or entry.get("type") == "neoforge:tag"):
+            folder = "fluids"
         tag_id = entry[id_key]
         if (
             folder is not None
@@ -207,7 +228,8 @@ def _check_stack(
         ):
             problem = tags.problem(folder, tag_id)
             if problem:
-                issues.append(Issue("bad_tag", f"{path}.{id_key}", problem, f"#{tag_id}"))
+                where = f"{path}.{id_key}"
+                issues.append(Issue("bad_tag", where, problem, f"#{tag_id}", folder))
         if id_key in ("fluid", "fluidTag") and "amount" not in entry:
             issues.append(Issue("invalid", path, "a fluid needs an amount"))
 
@@ -459,8 +481,7 @@ def _record(
                 recipes.append(recipe_id)
             report.uses.append(ItemUse(recipe_id, source, issue.path, issue.detail, wrapped))
         if issue.kind == "bad_tag":
-            folder = TAG_KEYS[issue.path.rsplit(".", 1)[-1]]
-            bad = BadTag(folder, issue.detail.removeprefix("#"), issue.message)
+            bad = BadTag(issue.folder, issue.detail.removeprefix("#"), issue.message)
             users = report.bad_tags.setdefault(bad, [])
             if recipe_id not in users:
                 users.append(recipe_id)

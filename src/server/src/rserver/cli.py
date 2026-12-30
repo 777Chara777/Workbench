@@ -332,7 +332,7 @@ def _cmd_info(args: argparse.Namespace) -> int:
         count = len(vanilla.mod.recipes)
         print(f"Server jar:   {vanilla.mod.jar_path} ({count} recipe files)")
     try:
-        mods = [mod for mod in project.scan.mods if mod.loader != "vanilla"]
+        mods = [mod for mod in project.scan.mods if mod.loader not in ("vanilla", "platform")]
     except ProjectError as exc:
         print(f"Mods:         {exc}")
     else:

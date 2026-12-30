@@ -69,6 +69,8 @@ def result_item(data: Any) -> str | None:
             value = inner.get(name)
             for entry in value if isinstance(value, list) else [value]:
                 item = entry.get("item", entry.get("id")) if isinstance(entry, dict) else entry
+                if isinstance(item, dict):
+                    item = item.get("id")
                 if isinstance(item, str) and ":" in item:
                     return item
     return None

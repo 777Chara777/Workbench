@@ -62,8 +62,16 @@ def _dump(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+def _unwrapped(entry: Any) -> Any:
+    """``{"item": {"id": ...}, "chance": 0.5}`` as one object."""
+    if isinstance(entry, dict) and isinstance(entry.get("item"), dict):
+        return {**entry["item"], **{k: v for k, v in entry.items() if k != "item"}}
+    return entry
+
+
 def stack_text(entry: Any) -> str:
     """``create:iron_sheet x4``, ``#c:plates``, ``fluid minecraft:water 250``."""
+    entry = _unwrapped(entry)
     if isinstance(entry, list):
         return " | ".join(stack_text(one) for one in entry)
     if isinstance(entry, str):
@@ -72,6 +80,8 @@ def stack_text(entry: Any) -> str:
     if key is None:
         return _dump(entry)
     prefix = {"item": "", "id": "", "tag": "#", "fluid": "fluid ", "fluidTag": "fluid #"}[key]
+    if key == "tag" and "amount" in entry:
+        prefix = "fluid #"
     text = f"{prefix}{entry[key]}"
     rest = [k for k in entry if k not in (key, "count", "amount", "chance")]
     if "count" in entry:
@@ -85,6 +95,7 @@ def stack_text(entry: Any) -> str:
 
 def links_of(entry: Any) -> tuple[Page, ...]:
     """The pages a stack refers to."""
+    entry = _unwrapped(entry)
     if isinstance(entry, list):
         return tuple(page for one in entry for page in links_of(one))
     if isinstance(entry, str):
@@ -99,6 +110,8 @@ def links_of(entry: Any) -> tuple[Page, ...]:
         ("fluidTag", "tag", "fluids"),
     ):
         if isinstance(entry.get(key), str):
+            if key == "tag" and "amount" in entry:
+                folder = "fluids"
             return (Page(kind, entry[key], folder),)
     return ()
 

@@ -6,6 +6,7 @@ not extract or modify mod archives.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import zipfile
@@ -108,6 +109,31 @@ def scan_modpack(modpack_path: str | Path) -> ModpackScanResult:
         mods=tuple(mods),
         warnings=tuple(warnings),
     )
+
+
+# Forge and NeoForge bring tags and recipes of their own, in a JAR that is not in "mods".
+_LOADER_JARS = (
+    ("neoforge", "libraries/net/neoforged/neoforge/*/neoforge-*-universal.jar"),
+    ("forge", "libraries/net/minecraftforge/forge/*/forge-*-universal.jar"),
+)
+
+
+def scan_loader_jar(modpack_root: Path) -> ModInfo | None:
+    """The newest installed loader, or None when the server has no Forge or NeoForge."""
+    for mod_id, pattern in _LOADER_JARS:
+        jars = sorted(
+            modpack_root.glob(pattern),
+            key=lambda p: [int(n) for n in re.findall(r"\d+", p.parent.name)],
+        )
+        if jars:
+            try:
+                found = _scan_jar(jars[-1], modpack_root)
+            except (OSError, zipfile.BadZipFile):
+                return None
+            return dataclasses.replace(
+                found, mod_id=mod_id, version=jars[-1].parent.name, loader="platform"
+            )
+    return None
 
 
 def _scan_jar(jar_path: Path, modpack_root: Path) -> ModInfo:
