@@ -25,11 +25,14 @@ class PackRecipe:
 
 
 def is_disabled(data: Any) -> bool:
-    """True for the shapes we know: an empty object, or a lone fabric:false condition."""
+    """True for the shapes we know: an empty object, or a loader's "never" condition."""
     if not isinstance(data, dict):
         return False
     if not data:
         return True
+    neoforge = data.get("neoforge:conditions")
+    if isinstance(neoforge, list) and {"type": "neoforge:false"} in neoforge:
+        return True  # all conditions must hold, so one "never" is enough
     return data.get("fabric:load_conditions") == [{"condition": "fabric:false"}]
 
 

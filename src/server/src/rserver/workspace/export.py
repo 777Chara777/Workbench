@@ -11,7 +11,7 @@ from rserver.versions import VersionProfile
 from rserver.workspace.names import is_folder, is_resource_id
 from rserver.workspace.overlay import Overlay, Override, ResourceKey
 
-DisableStyle = Literal["fabric_false", "empty_object"]
+DisableStyle = Literal["fabric_false", "neoforge_false", "empty_object"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,11 +21,15 @@ class ExportResult:
 
 
 def disable_style_for(loader: str) -> DisableStyle:
-    """Pick how to hide a recipe. Only Fabric has a verified condition format so far."""
-    return "fabric_false" if loader == "fabric" else "empty_object"
+    """Pick how to hide a recipe: the loader's "never" condition where it is known."""
+    if loader == "fabric":
+        return "fabric_false"
+    return "neoforge_false" if loader == "neoforge" else "empty_object"
 
 
 def disabled_recipe_json(style: DisableStyle) -> dict[str, Any]:
+    if style == "neoforge_false":
+        return {"neoforge:conditions": [{"type": "neoforge:false"}]}
     if style == "fabric_false":
         return {"fabric:load_conditions": [{"condition": "fabric:false"}]}
     return {}

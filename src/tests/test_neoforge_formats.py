@@ -4,6 +4,8 @@ from typing import Any
 
 from rserver.integrations.check import check_recipe
 from rserver.integrations.loader import load_builtins
+from rserver.recipes.datapack_state import is_disabled
+from rserver.workspace.export import disable_style_for, disabled_recipe_json
 from rserver.workspace.project import Project
 from rserver.workspace.queries import check_project
 
@@ -75,3 +77,18 @@ def test_a_result_may_carry_components() -> None:
     recipe = {**CUTTING, "results": [{"id": "create:shaft", "components": {"a:b": 1}}]}
 
     assert _issues("1.21.1", recipe) == []
+
+
+def test_neoforge_disables_with_its_own_condition() -> None:
+    written = disabled_recipe_json(disable_style_for("neoforge"))
+    # The way a mod of a real NeoForge pack switches a recipe off: the rest may stay.
+    in_a_mod = {
+        "type": "create:mixing",
+        "neoforge:conditions": [{"type": "neoforge:false"}],
+        "ingredients": [],
+        "results": [],
+    }
+
+    assert written == {"neoforge:conditions": [{"type": "neoforge:false"}]}
+    assert is_disabled(written) and is_disabled(in_a_mod)
+    assert not is_disabled({"neoforge:conditions": [{"type": "neoforge:mod_loaded"}]})
