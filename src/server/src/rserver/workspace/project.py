@@ -134,7 +134,7 @@ class Project:
     def integration_load(self) -> RegistryLoad:
         if self._registry is not None:
             return RegistryLoad(self._registry)
-        return load_registry(self.integration_folders)
+        return load_registry(self.integration_folders, self.minecraft_version)
 
     @property
     def registry(self) -> IntegrationRegistry:
@@ -197,6 +197,9 @@ class Project:
                 elif "model" in entry.sources:
                     items[item_id] = entry
                     namespaces.add("minecraft")
+        if self.vanilla is None and self.client_jar is None:
+            # Mods carry a few assets for "minecraft"; that is not the list of its items.
+            namespaces.discard("minecraft")
         listed, wildcards = read_known_items(self.known_items_file)
         for item_id in listed:
             if item_id not in items:

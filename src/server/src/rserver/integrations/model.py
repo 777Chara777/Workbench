@@ -8,7 +8,7 @@ from typing import Literal
 FORMAT_VERSION = 1
 
 # Keys that name what a stack is made of. A stack has exactly one of them.
-ID_KEYS = ("item", "tag", "fluid", "fluidTag")
+ID_KEYS = ("item", "tag", "fluid", "fluidTag", "id")
 
 ChanceMode = Literal["probability", "weight"]
 

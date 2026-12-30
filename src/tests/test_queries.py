@@ -116,10 +116,10 @@ def test_check_warns_when_the_descriptions_were_made_for_another_version(modpack
     modpack.add_mod("create", {})
 
     old = check_project(Project.open(modpack.root, mc_version="1.20.1"), use_assets=False)
-    new = check_project(Project.open(modpack.root, mc_version="1.21.1"), use_assets=False)
+    new = check_project(Project.open(modpack.root, mc_version="1.21.4"), use_assets=False)
 
     assert not [w for w in old.warnings if "was checked against" in w]
-    assert any("this server runs 1.21.1" in w for w in new.warnings)
+    assert any("this server runs 1.21.4" in w for w in new.warnings)
 
 
 def test_samples_take_a_few_recipes_of_each_type_from_the_mods(modpack) -> None:

@@ -1,0 +1,670 @@
+{
+  "format": 1,
+  "id": "vanilla",
+  "name": "Minecraft",
+  "mod_ids": [
+    "minecraft"
+  ],
+  "minecraft": [
+    "1.21.1"
+  ],
+  "recipe_types": {
+    "minecraft:crafting_shaped": {
+      "label": "Shaped crafting",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        },
+        {
+          "path": "group",
+          "kind": "string",
+          "label": "Recipe book group"
+        },
+        {
+          "path": "key",
+          "kind": "keyed_stacks",
+          "label": "Key",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        },
+        {
+          "path": "pattern",
+          "kind": "pattern",
+          "label": "Pattern",
+          "key_field": "key",
+          "max": 3,
+          "required": true
+        },
+        {
+          "path": "result",
+          "kind": "stack",
+          "role": "output",
+          "label": "Result",
+          "accepts": [
+            "id"
+          ],
+          "required": true
+        },
+        {
+          "path": "show_notification",
+          "kind": "boolean",
+          "label": "Show toast"
+        }
+      ]
+    },
+    "minecraft:crafting_shapeless": {
+      "label": "Shapeless crafting",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        },
+        {
+          "path": "group",
+          "kind": "string",
+          "label": "Recipe book group"
+        },
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Ingredients",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "min": 1,
+          "max": 9,
+          "required": true
+        },
+        {
+          "path": "result",
+          "kind": "stack",
+          "role": "output",
+          "label": "Result",
+          "accepts": [
+            "id"
+          ],
+          "required": true
+        }
+      ]
+    },
+    "minecraft:stonecutting": {
+      "label": "Stonecutting",
+      "fields": [
+        {
+          "path": "group",
+          "kind": "string",
+          "label": "Recipe book group"
+        },
+        {
+          "path": "ingredient",
+          "kind": "stack",
+          "role": "input",
+          "label": "Ingredient",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        },
+        {
+          "path": "result",
+          "kind": "stack",
+          "role": "output",
+          "label": "Result",
+          "required": true,
+          "accepts": [
+            "id"
+          ]
+        },
+        {
+          "path": "count",
+          "kind": "integer",
+          "label": "Result count",
+          "min": 1
+        }
+      ]
+    },
+    "minecraft:smelting": {
+      "label": "Smelting",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "food",
+            "blocks",
+            "misc"
+          ]
+        },
+        {
+          "path": "group",
+          "kind": "string",
+          "label": "Recipe book group"
+        },
+        {
+          "path": "ingredient",
+          "kind": "stack",
+          "role": "input",
+          "label": "Ingredient",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        },
+        {
+          "path": "result",
+          "kind": "stack",
+          "role": "output",
+          "label": "Result",
+          "required": true,
+          "accepts": [
+            "id"
+          ]
+        },
+        {
+          "path": "experience",
+          "kind": "number",
+          "label": "Experience",
+          "min": 0
+        },
+        {
+          "path": "cookingtime",
+          "kind": "integer",
+          "label": "Cooking time (ticks)",
+          "min": 1
+        }
+      ]
+    },
+    "minecraft:blasting": {
+      "label": "Blasting",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "food",
+            "blocks",
+            "misc"
+          ]
+        },
+        {
+          "path": "group",
+          "kind": "string",
+          "label": "Recipe book group"
+        },
+        {
+          "path": "ingredient",
+          "kind": "stack",
+          "role": "input",
+          "label": "Ingredient",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        },
+        {
+          "path": "result",
+          "kind": "stack",
+          "role": "output",
+          "label": "Result",
+          "required": true,
+          "accepts": [
+            "id"
+          ]
+        },
+        {
+          "path": "experience",
+          "kind": "number",
+          "label": "Experience",
+          "min": 0
+        },
+        {
+          "path": "cookingtime",
+          "kind": "integer",
+          "label": "Cooking time (ticks)",
+          "min": 1
+        }
+      ]
+    },
+    "minecraft:smoking": {
+      "label": "Smoking",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "food",
+            "blocks",
+            "misc"
+          ]
+        },
+        {
+          "path": "group",
+          "kind": "string",
+          "label": "Recipe book group"
+        },
+        {
+          "path": "ingredient",
+          "kind": "stack",
+          "role": "input",
+          "label": "Ingredient",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        },
+        {
+          "path": "result",
+          "kind": "stack",
+          "role": "output",
+          "label": "Result",
+          "required": true,
+          "accepts": [
+            "id"
+          ]
+        },
+        {
+          "path": "experience",
+          "kind": "number",
+          "label": "Experience",
+          "min": 0
+        },
+        {
+          "path": "cookingtime",
+          "kind": "integer",
+          "label": "Cooking time (ticks)",
+          "min": 1
+        }
+      ]
+    },
+    "minecraft:campfire_cooking": {
+      "label": "Campfire cooking",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "food",
+            "blocks",
+            "misc"
+          ]
+        },
+        {
+          "path": "group",
+          "kind": "string",
+          "label": "Recipe book group"
+        },
+        {
+          "path": "ingredient",
+          "kind": "stack",
+          "role": "input",
+          "label": "Ingredient",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        },
+        {
+          "path": "result",
+          "kind": "stack",
+          "role": "output",
+          "label": "Result",
+          "required": true,
+          "accepts": [
+            "id"
+          ]
+        },
+        {
+          "path": "experience",
+          "kind": "number",
+          "label": "Experience",
+          "min": 0
+        },
+        {
+          "path": "cookingtime",
+          "kind": "integer",
+          "label": "Cooking time (ticks)",
+          "min": 1
+        }
+      ]
+    },
+    "minecraft:smithing_transform": {
+      "label": "Smithing (transform)",
+      "fields": [
+        {
+          "path": "template",
+          "kind": "stack",
+          "role": "input",
+          "label": "Template",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        },
+        {
+          "path": "base",
+          "kind": "stack",
+          "role": "input",
+          "label": "Base",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        },
+        {
+          "path": "addition",
+          "kind": "stack",
+          "role": "input",
+          "label": "Addition",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        },
+        {
+          "path": "result",
+          "kind": "stack",
+          "role": "output",
+          "label": "Result",
+          "accepts": [
+            "id"
+          ],
+          "required": true
+        }
+      ]
+    },
+    "minecraft:smithing_trim": {
+      "label": "Smithing (armor trim)",
+      "fields": [
+        {
+          "path": "template",
+          "kind": "stack",
+          "role": "input",
+          "label": "Template",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        },
+        {
+          "path": "base",
+          "kind": "stack",
+          "role": "input",
+          "label": "Base",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        },
+        {
+          "path": "addition",
+          "kind": "stack",
+          "role": "input",
+          "label": "Addition",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        }
+      ]
+    },
+    "minecraft:crafting_special_armordye": {
+      "label": "Special crafting (armordye)",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    },
+    "minecraft:crafting_special_bannerduplicate": {
+      "label": "Special crafting (bannerduplicate)",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    },
+    "minecraft:crafting_special_bookcloning": {
+      "label": "Special crafting (bookcloning)",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    },
+    "minecraft:crafting_special_firework_rocket": {
+      "label": "Special crafting (firework_rocket)",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    },
+    "minecraft:crafting_special_firework_star": {
+      "label": "Special crafting (firework_star)",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    },
+    "minecraft:crafting_special_firework_star_fade": {
+      "label": "Special crafting (firework_star_fade)",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    },
+    "minecraft:crafting_special_mapcloning": {
+      "label": "Special crafting (mapcloning)",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    },
+    "minecraft:crafting_special_mapextending": {
+      "label": "Special crafting (mapextending)",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    },
+    "minecraft:crafting_special_repairitem": {
+      "label": "Special crafting (repairitem)",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    },
+    "minecraft:crafting_special_shielddecoration": {
+      "label": "Special crafting (shielddecoration)",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    },
+    "minecraft:crafting_special_shulkerboxcoloring": {
+      "label": "Special crafting (shulkerboxcoloring)",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    },
+    "minecraft:crafting_special_tippedarrow": {
+      "label": "Special crafting (tippedarrow)",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    },
+    "minecraft:crafting_special_suspiciousstew": {
+      "label": "Special crafting (suspiciousstew)",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    },
+    "minecraft:crafting_decorated_pot": {
+      "label": "Decorated pot",
+      "fields": [
+        {
+          "path": "category",
+          "kind": "enum",
+          "label": "Category",
+          "values": [
+            "building",
+            "redstone",
+            "equipment",
+            "misc"
+          ]
+        }
+      ]
+    }
+  }
+}

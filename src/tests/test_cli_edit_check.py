@@ -13,6 +13,16 @@ CRUSHING: dict[str, Any] = {
 }
 
 
+def _crushing(modpack) -> dict[str, Any]:
+    key = modpack.profile.result_key
+    results = [{"count": 3, key: "minecraft:amethyst_shard"}, {"chance": 0.5, key: "a:b"}]
+    return {**CRUSHING, "results": results}
+
+
+def _time(modpack) -> str:
+    return "processing_time" if modpack.profile.name.startswith("1.21") else "processingTime"
+
+
 def _edit(monkeypatch, modpack, *extra: str, recipe_id: str = RECIPE_ID) -> int:
     argv = [
         "server",
@@ -33,7 +43,7 @@ def _written(modpack, recipe_id: str = RECIPE_ID) -> dict[str, Any] | None:
 
 
 def test_a_value_outside_the_allowed_range_is_refused(modpack, monkeypatch, capsys) -> None:
-    modpack.add_mod("create", {RECIPE_ID: CRUSHING})
+    modpack.add_mod("create", {RECIPE_ID: _crushing(modpack)})
 
     code = _edit(monkeypatch, modpack, "--set", "results.1.chance=5")
 
@@ -44,16 +54,16 @@ def test_a_value_outside_the_allowed_range_is_refused(modpack, monkeypatch, caps
 
 
 def test_a_value_of_the_wrong_type_is_refused(modpack, monkeypatch, capsys) -> None:
-    modpack.add_mod("create", {RECIPE_ID: CRUSHING})
+    modpack.add_mod("create", {RECIPE_ID: _crushing(modpack)})
 
-    code = _edit(monkeypatch, modpack, "--set", "processingTime=fast")
+    code = _edit(monkeypatch, modpack, "--set", f"{_time(modpack)}=fast")
 
     assert code == 2
-    assert "processingTime: must be a whole number" in capsys.readouterr().err
+    assert f"{_time(modpack)}: must be a whole number" in capsys.readouterr().err
 
 
 def test_no_check_writes_the_change_anyway(modpack, monkeypatch) -> None:
-    modpack.add_mod("create", {RECIPE_ID: CRUSHING})
+    modpack.add_mod("create", {RECIPE_ID: _crushing(modpack)})
 
     assert _edit(monkeypatch, modpack, "--set", "results.1.chance=5", "--no-check") == 0
     written = _written(modpack)
@@ -61,15 +71,15 @@ def test_no_check_writes_the_change_anyway(modpack, monkeypatch) -> None:
 
 
 def test_a_described_field_can_be_added_without_the_add_flag(modpack, monkeypatch) -> None:
-    modpack.add_mod("create", {RECIPE_ID: CRUSHING})
+    modpack.add_mod("create", {RECIPE_ID: _crushing(modpack)})
 
-    assert _edit(monkeypatch, modpack, "--set", "processingTime=200") == 0
+    assert _edit(monkeypatch, modpack, "--set", f"{_time(modpack)}=200") == 0
     written = _written(modpack)
-    assert written is not None and written["processingTime"] == 200
+    assert written is not None and written[_time(modpack)] == 200
 
 
 def test_a_typo_inside_a_stack_is_refused_unless_add_is_given(modpack, monkeypatch, capsys) -> None:
-    modpack.add_mod("create", {RECIPE_ID: CRUSHING})
+    modpack.add_mod("create", {RECIPE_ID: _crushing(modpack)})
 
     assert _edit(monkeypatch, modpack, "--set", "results.0.chanse=0.5") == 2
     assert "--add" in capsys.readouterr().err
@@ -79,10 +89,10 @@ def test_a_typo_inside_a_stack_is_refused_unless_add_is_given(modpack, monkeypat
 
 
 def test_problems_that_were_already_there_do_not_block_other_edits(modpack, monkeypatch) -> None:
-    odd = {**CRUSHING, "results": [{"item": "a:b", "chance": 1.5}]}
+    odd = {**CRUSHING, "results": [{modpack.profile.result_key: "a:b", "chance": 1.5}]}
     modpack.add_mod("create", {RECIPE_ID: odd})
 
-    assert _edit(monkeypatch, modpack, "--set", "processingTime=100") == 0
+    assert _edit(monkeypatch, modpack, "--set", f"{_time(modpack)}=100") == 0
 
 
 def test_an_unknown_item_is_a_warning_and_the_edit_is_written(modpack, monkeypatch, capsys) -> None:

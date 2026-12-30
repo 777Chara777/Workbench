@@ -9,7 +9,7 @@ from typing import Any
 from protocol.recipes import RecipeField, RecipePart, RecipeVersion
 from rclient.history import Page
 
-_ID_KEYS = ("item", "tag", "fluid", "fluidTag")
+_ID_KEYS = ("item", "tag", "fluid", "fluidTag", "id")
 _GRID_WITH_NAMES = 3  # wider patterns show symbols only
 
 
@@ -71,7 +71,7 @@ def stack_text(entry: Any) -> str:
     key = next((k for k in _ID_KEYS if k in entry), None) if isinstance(entry, dict) else None
     if key is None:
         return _dump(entry)
-    prefix = {"item": "", "tag": "#", "fluid": "fluid ", "fluidTag": "fluid #"}[key]
+    prefix = {"item": "", "id": "", "tag": "#", "fluid": "fluid ", "fluidTag": "fluid #"}[key]
     text = f"{prefix}{entry[key]}"
     rest = [k for k in entry if k not in (key, "count", "amount", "chance")]
     if "count" in entry:
@@ -93,6 +93,7 @@ def links_of(entry: Any) -> tuple[Page, ...]:
         return ()
     for key, kind, folder in (
         ("item", "item", ""),
+        ("id", "item", ""),
         ("fluid", "item", ""),
         ("tag", "tag", "items"),
         ("fluidTag", "tag", "fluids"),

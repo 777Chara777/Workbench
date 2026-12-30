@@ -91,13 +91,17 @@ def load_integration_file(path: Path) -> Integration:
     return _parse_text(path.read_text(encoding="utf-8-sig"), str(path))
 
 
-def load_builtins() -> IntegrationRegistry:
-    """Load every integration that ships with Workbench."""
+def load_builtins(minecraft: str | None = None) -> IntegrationRegistry:
+    """The integrations that ship with Workbench, for the recipe format of a game version."""
+    # 1.21 changed how recipes are written; every other version is read as 1.20.1.
+    target = "1.21.1" if (minecraft or "").startswith("1.21") else "1.20.1"
     registry = IntegrationRegistry()
     package = resources.files("rserver.integrations.builtins")
     for entry in sorted(package.iterdir(), key=lambda item: item.name):
         if entry.name.endswith(".json"):
             parsed = _parse_text(entry.read_text(encoding="utf-8-sig"), entry.name)
+            if parsed.minecraft and target not in parsed.minecraft:
+                continue
             registry.add(dataclasses.replace(parsed, origin="built-in", source=entry.name))
     return registry
 
@@ -131,13 +135,15 @@ class RegistryLoad:
     problems: list[str] = field(default_factory=list)  # files that were skipped, and why
 
 
-def load_registry(folders: Sequence[tuple[str, Path]] = ()) -> RegistryLoad:
+def load_registry(
+    folders: Sequence[tuple[str, Path]] = (), minecraft: str | None = None
+) -> RegistryLoad:
     """The built-in descriptions, then the ``*.json`` files of each folder in turn.
 
     A later description replaces an earlier one for the same recipe type, so the most specific
     place wins. A file that does not follow the format is skipped and reported, never fatal.
     """
-    registry = load_builtins()
+    registry = load_builtins(minecraft)
     notes: list[str] = []
     problems: list[str] = []
     for origin, folder in folders:

@@ -22,9 +22,14 @@ STICK: dict[str, Any] = {
 }
 
 
+def _stick(modpack) -> dict[str, Any]:
+    """The same recipe, spelled the way the version spells a result."""
+    return {**STICK, "result": {modpack.profile.result_key: "minecraft:stick", "count": 4}}
+
+
 def _vanilla(modpack, **options: Any) -> Project:
     modpack.add_mod("create", {})
-    modpack.add_vanilla(recipes={"minecraft:stick": STICK}, **options)
+    modpack.add_vanilla(recipes={"minecraft:stick": _stick(modpack)}, **options)
     return Project.open(modpack.root, mc_version=modpack.profile.name)
 
 

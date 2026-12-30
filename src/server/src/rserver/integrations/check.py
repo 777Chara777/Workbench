@@ -162,6 +162,9 @@ def _check_stack(
             issues.append(Issue("invalid", path, "a custom ingredient is only valid as an input"))
         return
     id_keys = [key for key in ID_KEYS if key in entry]
+    loader_type = entry.get("type")
+    if not id_keys and isinstance(loader_type, str) and loader_type.startswith("neoforge:"):
+        return  # a NeoForge compound or other custom ingredient: left as it is
     if len(id_keys) != 1:
         issues.append(
             Issue("invalid", path, "needs exactly one of item, tag, fluid, fluidTag", str(id_keys))
@@ -177,18 +180,20 @@ def _check_stack(
             )
         # Only items can be looked up: tags and fluids have no assets, and a namespace the
         # catalog does not cover (vanilla, mods without assets) is never reported.
+        # 1.21 writes "id" for items and, with an amount, for fluids.
+        names_an_item = id_key == "item" or (id_key == "id" and "amount" not in entry)
         if (
-            id_key == "item"
+            names_an_item
             and catalog is not None
-            and isinstance(entry["item"], str)
-            and catalog.is_unknown(entry["item"])
+            and isinstance(entry[id_key], str)
+            and catalog.is_unknown(entry[id_key])
         ):
             issues.append(
                 Issue(
                     "unknown_id",
-                    f"{path}.item",
+                    f"{path}.{id_key}",
                     "no mod assets define this item (a typo?)",
-                    entry["item"],
+                    entry[id_key],
                 )
             )
         folder = TAG_KEYS.get(id_key)
@@ -206,6 +211,7 @@ def _check_stack(
         if id_key in ("fluid", "fluidTag") and "amount" not in entry:
             issues.append(Issue("invalid", path, "a fluid needs an amount"))
 
+    id_key_is_1_21 = "id" in id_keys
     for key, value in entry.items():
         if key in ID_KEYS:
             continue
@@ -214,6 +220,9 @@ def _check_stack(
             _check_whole(value, sub_path, issues)
         elif key == "chance":
             _check_chance(spec, value, sub_path, issues)
+        elif key == "components" and id_key_is_1_21:
+            if not isinstance(value, dict):
+                issues.append(Issue("invalid", sub_path, "must be an object"))
         elif key == "nbt":
             if not isinstance(value, dict | str):
                 issues.append(Issue("invalid", sub_path, "must be an object or a string"))

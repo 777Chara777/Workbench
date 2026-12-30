@@ -1,0 +1,566 @@
+{
+  "format": 1,
+  "id": "create",
+  "name": "Create",
+  "mod_ids": [
+    "create"
+  ],
+  "minecraft": [
+    "1.21.1"
+  ],
+  "recipe_types": {
+    "create:crushing": {
+      "label": "Crushing",
+      "fields": [
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Ingredient",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "min": 1,
+          "max": 1,
+          "required": true
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results",
+          "accepts": [
+            "id"
+          ],
+          "chance": "probability",
+          "min": 1,
+          "required": true
+        },
+        {
+          "path": "processing_time",
+          "kind": "integer",
+          "label": "Processing time (ticks)",
+          "min": 1
+        }
+      ]
+    },
+    "create:cutting": {
+      "label": "Cutting",
+      "fields": [
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Ingredient",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "min": 1,
+          "max": 1,
+          "required": true
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results",
+          "accepts": [
+            "id"
+          ],
+          "chance": "probability",
+          "min": 1,
+          "required": true
+        },
+        {
+          "path": "processing_time",
+          "kind": "integer",
+          "label": "Processing time (ticks)",
+          "min": 1
+        }
+      ]
+    },
+    "create:pressing": {
+      "label": "Pressing",
+      "fields": [
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Ingredient",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "min": 1,
+          "max": 1,
+          "required": true
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results",
+          "accepts": [
+            "id"
+          ],
+          "chance": "probability",
+          "min": 1,
+          "required": true
+        }
+      ]
+    },
+    "create:sandpaper_polishing": {
+      "label": "Sandpaper polishing",
+      "fields": [
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Ingredient",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "min": 1,
+          "max": 1,
+          "required": true
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results",
+          "accepts": [
+            "id"
+          ],
+          "chance": "probability",
+          "min": 1,
+          "required": true
+        }
+      ]
+    },
+    "create:mixing": {
+      "label": "Mixing",
+      "fields": [
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Ingredients",
+          "accepts": [
+            "item",
+            "tag",
+            "fluid",
+            "fluidTag"
+          ],
+          "min": 1,
+          "required": true
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results",
+          "accepts": [
+            "id"
+          ],
+          "chance": "probability",
+          "min": 1,
+          "required": true
+        },
+        {
+          "path": "heat_requirement",
+          "kind": "enum",
+          "label": "Heat",
+          "values": [
+            "none",
+            "heated",
+            "superheated"
+          ]
+        },
+        {
+          "path": "processing_time",
+          "kind": "integer",
+          "label": "Processing time (ticks)",
+          "min": 1
+        }
+      ]
+    },
+    "create:deploying": {
+      "label": "Deploying",
+      "fields": [
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Target and held item",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "min": 2,
+          "max": 2,
+          "required": true
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results",
+          "accepts": [
+            "id"
+          ],
+          "chance": "probability",
+          "min": 1,
+          "required": true
+        },
+        {
+          "path": "keep_held_item",
+          "kind": "boolean",
+          "label": "Keep the held item"
+        }
+      ]
+    },
+    "create:mechanical_crafting": {
+      "label": "Mechanical crafting",
+      "fields": [
+        {
+          "path": "key",
+          "kind": "keyed_stacks",
+          "label": "Symbols",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        },
+        {
+          "path": "pattern",
+          "kind": "pattern",
+          "label": "Layout",
+          "key_field": "key",
+          "max": 9,
+          "required": true
+        },
+        {
+          "path": "result",
+          "kind": "stack",
+          "role": "output",
+          "label": "Result",
+          "accepts": [
+            "id"
+          ],
+          "required": true
+        },
+        {
+          "path": "accept_mirrored",
+          "kind": "boolean",
+          "label": "Accept mirrored layout"
+        },
+        {
+          "path": "category",
+          "kind": "string",
+          "label": "Category"
+        },
+        {
+          "path": "show_notification",
+          "kind": "boolean",
+          "label": "Show toast"
+        }
+      ]
+    },
+    "create:sequenced_assembly": {
+      "label": "Sequenced assembly",
+      "fields": [
+        {
+          "path": "ingredient",
+          "kind": "stack",
+          "role": "input",
+          "label": "Starting item",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "required": true
+        },
+        {
+          "path": "transitional_item",
+          "kind": "stack",
+          "role": "intermediate",
+          "label": "Transitional item",
+          "accepts": [
+            "id"
+          ],
+          "required": true
+        },
+        {
+          "path": "loops",
+          "kind": "integer",
+          "label": "Loops",
+          "min": 1
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results (weights)",
+          "accepts": [
+            "id"
+          ],
+          "chance": "weight",
+          "min": 1,
+          "required": true
+        },
+        {
+          "path": "sequence",
+          "kind": "steps",
+          "label": "Steps",
+          "step_types": [
+            "create:deploying",
+            "create:pressing",
+            "create:cutting",
+            "create:filling"
+          ],
+          "min": 1,
+          "required": true
+        }
+      ]
+    },
+    "create:milling": {
+      "label": "Milling",
+      "fields": [
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Ingredient",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "min": 1,
+          "max": 1,
+          "required": true
+        },
+        {
+          "path": "processing_time",
+          "kind": "integer",
+          "label": "Processing time (ticks)",
+          "min": 1
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results",
+          "accepts": [
+            "id"
+          ],
+          "min": 1,
+          "chance": "probability",
+          "required": true
+        }
+      ]
+    },
+    "create:splashing": {
+      "label": "Splashing (washing)",
+      "fields": [
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Ingredient",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "min": 1,
+          "max": 1,
+          "required": true
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results",
+          "accepts": [
+            "id"
+          ],
+          "min": 1,
+          "chance": "probability",
+          "required": true
+        }
+      ]
+    },
+    "create:haunting": {
+      "label": "Haunting",
+      "fields": [
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Ingredient",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "min": 1,
+          "max": 1,
+          "required": true
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results",
+          "accepts": [
+            "id"
+          ],
+          "min": 1,
+          "chance": "probability",
+          "required": true
+        }
+      ]
+    },
+    "create:compacting": {
+      "label": "Compacting",
+      "fields": [
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Ingredients",
+          "accepts": [
+            "item",
+            "tag",
+            "fluid",
+            "fluidTag"
+          ],
+          "min": 1,
+          "required": true
+        },
+        {
+          "path": "heat_requirement",
+          "kind": "enum",
+          "label": "Heat",
+          "values": [
+            "none",
+            "heated",
+            "superheated"
+          ]
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results",
+          "accepts": [
+            "id"
+          ],
+          "min": 1,
+          "chance": "probability",
+          "required": true
+        }
+      ]
+    },
+    "create:item_application": {
+      "label": "Item application",
+      "fields": [
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Target and applied item",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "min": 2,
+          "max": 2,
+          "required": true
+        },
+        {
+          "path": "keep_held_item",
+          "kind": "boolean",
+          "label": "Keep held item"
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results",
+          "accepts": [
+            "id"
+          ],
+          "min": 1,
+          "chance": "probability",
+          "required": true
+        }
+      ]
+    },
+    "create:filling": {
+      "label": "Filling (spout)",
+      "fields": [
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Item and fluid",
+          "accepts": [
+            "item",
+            "tag",
+            "fluid",
+            "fluidTag"
+          ],
+          "min": 2,
+          "max": 2,
+          "required": true
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results",
+          "accepts": [
+            "id"
+          ],
+          "min": 1,
+          "chance": "probability",
+          "required": true
+        }
+      ]
+    },
+    "create:emptying": {
+      "label": "Emptying (spout)",
+      "fields": [
+        {
+          "path": "ingredients",
+          "kind": "stacks",
+          "role": "input",
+          "label": "Ingredient",
+          "accepts": [
+            "item",
+            "tag"
+          ],
+          "min": 1,
+          "max": 1,
+          "required": true
+        },
+        {
+          "path": "results",
+          "kind": "stacks",
+          "role": "output",
+          "label": "Results",
+          "accepts": [
+            "id"
+          ],
+          "min": 1,
+          "chance": "probability",
+          "required": true
+        }
+      ]
+    }
+  }
+}
