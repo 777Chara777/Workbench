@@ -12,15 +12,15 @@ import dearpygui.dearpygui as dpg
 
 from protocol.changes import EditData
 from protocol.recipes import RecipeShowData
-from rclient import suggest_view
+from rclient import suggest_view, theme
 from rclient.dialogs import confirm, draw_diff, outcome
 from rclient.editor import ID_KEYS, Draft, FieldDraft, Row, about_disable, about_restore, make_draft
 from rclient.session import Session, SessionError
 from rclient.transport import TransportError
 
-_MUTED = (150, 150, 160)
-_PROBLEM = (240, 170, 60)
-_ERROR = (235, 110, 100)
+_MUTED = theme.MUTED
+_PROBLEM = theme.WARNING
+_ERROR = theme.ERROR
 _HEADING = (130, 180, 240)
 _PAGE = "page-body"
 _FAILURES = (SessionError, TransportError)

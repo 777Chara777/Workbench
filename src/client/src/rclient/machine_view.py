@@ -14,6 +14,7 @@ from pathlib import Path
 import dearpygui.dearpygui as dpg
 
 from protocol.templates import MachineTemplate
+from rclient import theme
 from rclient.history import Page
 from rclient.icons import IconStore
 from rclient.inspector import PartSheet
@@ -22,7 +23,7 @@ from rclient.session import Session, SessionError
 from rclient.transport import TransportError
 
 SCALE = 2
-_MUTED = (150, 150, 160)
+_MUTED = theme.MUTED
 _WHITE = (255, 255, 255)
 
 

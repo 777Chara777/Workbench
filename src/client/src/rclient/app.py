@@ -14,6 +14,7 @@ import dearpygui.dearpygui as dpg
 
 from protocol.recipes import RecipeShowData
 from protocol.wire import Progress
+from rclient import theme
 from rclient.browser import ANY, CHANGES, STATUSES, Browser, options
 from rclient.check_view import CheckPage
 from rclient.editor import default_pack
@@ -28,11 +29,10 @@ from rclient.tag_view import TagEditor
 from rclient.textures_view import Textures
 from rclient.transport import TransportError
 
-_MUTED = (150, 150, 160)
-_ERROR = (235, 110, 100)
-_DONE = (130, 210, 130)
+_MUTED = theme.MUTED
+_ERROR = theme.ERROR
+_DONE = theme.FIXED
 _LIST_ICON = 24
-_STATUS_COLORS = {"issues": (240, 170, 60), "undescribed": _MUTED, "disabled": _MUTED}
 _FONTS = ("C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 _COLUMNS = ("Recipe", "Type", "Status", "Change", "Source")
 _FILTERS = (
@@ -287,9 +287,9 @@ class App:
                 status = recipe.status
                 if recipe.issue_count:
                     status = f"{status} ({recipe.issue_count})"
-                color = _STATUS_COLORS.get(recipe.status)
-                dpg.add_text(status, **({"color": color} if color else {}))
-                dpg.add_text("" if recipe.change == "none" else recipe.change)
+                dpg.add_text(status, color=theme.status_color(recipe.status))
+                change = "" if recipe.change == "none" else recipe.change
+                dpg.add_text(change, color=theme.status_color(recipe.change))
                 dpg.add_text(Path(recipe.source.replace("\\", "/")).name)
 
     def selected(self, sender: int | str, _value: Any, recipe: Any) -> None:

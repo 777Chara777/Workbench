@@ -10,12 +10,13 @@ from collections.abc import Callable
 import dearpygui.dearpygui as dpg
 
 from protocol.assets import AssetsData
+from rclient import theme
 from rclient.session import Session, SessionError
 from rclient.transport import OnProgress, TransportError
 
-_MUTED = (150, 150, 160)
-_PROBLEM = (240, 170, 60)
-_ERROR = (235, 110, 100)
+_MUTED = theme.MUTED
+_PROBLEM = theme.WARNING
+_ERROR = theme.ERROR
 
 
 def describe(data: AssetsData) -> str:
