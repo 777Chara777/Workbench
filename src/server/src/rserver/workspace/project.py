@@ -114,9 +114,14 @@ class Project:
             scanned = scan_modpack(self.root)
         except ModpackScanError as exc:
             raise ProjectError(str(exc)) from exc
-        first = [self.vanilla.mod] if self.vanilla else []
-        if loader := scan_loader_jar(self.root):
-            first.append(loader)
+        game = self.vanilla.mod if self.vanilla else None
+        loader = scan_loader_jar(self.root)
+        if game and loader:
+            # Where the loader has its own version of a recipe of the game, that one is used.
+            replaced = {recipe.recipe_id for recipe in loader.recipes}
+            kept = tuple(r for r in game.recipes if r.recipe_id not in replaced)
+            game = dataclasses.replace(game, recipes=kept)
+        first = [mod for mod in (game, loader) if mod]
         return dataclasses.replace(scanned, mods=(*first, *scanned.mods))
 
     @cached_property

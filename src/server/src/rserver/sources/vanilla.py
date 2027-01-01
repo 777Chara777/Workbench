@@ -59,7 +59,8 @@ def _candidates(root: Path, override: str | Path | None) -> Iterator[Path]:
             yield found
     # Forge and NeoForge keep the game's own JAR among their libraries.
     for path in sorted(root.glob("libraries/net/minecraft/server/*/server-*.jar")):
-        if path.name == f"server-{path.parent.name}.jar":
+        version = path.parent.name  # Forge adds "-bundled" to the name
+        if path.name in (f"server-{version}.jar", f"server-{version}-bundled.jar"):
             found = fresh(path)
             if found:
                 yield found

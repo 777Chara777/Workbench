@@ -1,5 +1,6 @@
 """Recipes as Minecraft 1.21 writes them, seen in a NeoForge modpack."""
 
+import json
 import zipfile
 from typing import Any
 
@@ -153,3 +154,27 @@ def test_the_loader_jar_brings_its_tags(modpack) -> None:
 
     assert check_project(project, use_assets=False).report.bad_tags == {}
     assert [m.mod_id for m in project.scan.mods] == ["neoforge", "create"]
+
+
+def test_forge_names_the_game_jar_bundled_and_replaces_some_recipes(modpack) -> None:
+    def shaped(item: str) -> dict[str, Any]:
+        return {
+            "type": "minecraft:crafting_shaped",
+            "key": {"#": {"item": item}},
+            "pattern": ["#"],
+            "result": {"id": "minecraft:lever"},
+        }
+
+    modpack.add_mod("a", {})
+    name = "libraries/net/minecraft/server/1.21.1/server-1.21.1-bundled.jar"
+    modpack.add_vanilla(name=name, recipes={"minecraft:lever": shaped("minecraft:stick")})
+    folder = modpack.root / "libraries/net/minecraftforge/forge/1.21.1-52.1.24"
+    folder.mkdir(parents=True)
+    with zipfile.ZipFile(folder / "forge-1.21.1-52.1.24-universal.jar", "w") as jar:
+        jar.writestr("data/minecraft/recipe/lever.json", json.dumps(shaped("minecraft:bone")))
+
+    project = Project.open(modpack.root, mc_version="1.21.1")
+    found = project.read_recipe("minecraft:lever")
+
+    assert project.vanilla is not None
+    assert [source.data["key"]["#"]["item"] for source in found] == ["minecraft:bone"]
